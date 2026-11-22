@@ -81,7 +81,6 @@ func (u *UseCase) Execute(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, 
 		result = trip
 		return nil
 	})
-
 	if err != nil {
 		return nil, err
 	}

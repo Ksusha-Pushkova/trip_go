@@ -5,7 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 )
@@ -36,21 +35,12 @@ func NewServer(
 }
 
 // Run starts the HTTP server and gracefully shuts it down when the context is canceled.
-func (s *Server) Run(
-	ctx context.Context,
-	shutdownTimeout time.Duration,
-) error {
+func (s *Server) Run(ctx context.Context) error {
 	errCh := make(chan error, 1)
 
 	go func() {
-		s.logger.Info(
-			"http server starting",
-			"addr",
-			s.httpServer.Addr,
-		)
-
-		if err := s.httpServer.ListenAndServe(); err != nil &&
-			!errors.Is(err, http.ErrServerClosed) {
+		s.logger.Info("http server starting", "addr", s.httpServer.Addr)
+		if err := s.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
@@ -58,28 +48,15 @@ func (s *Server) Run(
 	select {
 	case err := <-errCh:
 		return err
-
 	case <-ctx.Done():
 		s.logger.Info("http server shutting down")
 	}
 
-	shutdownCtx, cancel := context.WithTimeout(
-		context.Background(),
-		shutdownTimeout,
-	)
-	defer cancel()
-
-	if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
-		s.logger.Error(
-			"http server shutdown error",
-			"error",
-			err,
-		)
-
+	if err := s.httpServer.Shutdown(ctx); err != nil {
+		s.logger.Error("http server shutdown error", "error", err)
 		return err
 	}
 
 	s.logger.Info("http server stopped")
-
 	return nil
 }

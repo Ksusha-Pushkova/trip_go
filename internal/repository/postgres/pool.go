@@ -4,11 +4,36 @@ package postgres
 import (
 	"context"
 	"fmt"
+	"regexp"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/exaring/otelpgx"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 )
+
+// collectionRegex ищет имя таблицы после FROM, INTO или UPDATE.
+var collectionRegex = regexp.MustCompile(`(?i)(?:FROM|INTO|UPDATE)\s+([a-zA-Z0-9_]+)`)
+
+// customTracer оборачивает otelpgx.Tracer, чтобы добавить db.collection.name.
+type customTracer struct {
+	*otelpgx.Tracer
+}
+
+func (t *customTracer) TraceQueryStart(ctx context.Context, conn *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
+	ctx = t.Tracer.TraceQueryStart(ctx, conn, data)
+
+	matches := collectionRegex.FindStringSubmatch(data.SQL)
+	if len(matches) > 1 {
+		tableName := matches[1]
+		span := trace.SpanFromContext(ctx)
+		span.SetAttributes(attribute.String("db.collection.name", tableName))
+	}
+
+	return ctx
+}
 
 // NewPool creates and configures a PostgreSQL connection pool.
 func NewPool(
@@ -25,7 +50,9 @@ func NewPool(
 	poolCfg.MaxConnLifetime = cfg.Database.MaxConnLifetime
 	poolCfg.MaxConnIdleTime = cfg.Database.MaxConnIdleTime
 	poolCfg.ConnConfig.ConnectTimeout = cfg.Database.ConnectTimeout
-	poolCfg.ConnConfig.Tracer = otelpgx.NewTracer()
+
+	baseTracer := otelpgx.NewTracer()
+	poolCfg.ConnConfig.Tracer = &customTracer{Tracer: baseTracer}
 
 	pool, err := pgxpool.NewWithConfig(ctx, poolCfg)
 	if err != nil {

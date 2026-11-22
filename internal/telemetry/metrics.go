@@ -13,7 +13,7 @@ import (
 
 // Metrics stores application metrics for HTTP requests and trips.
 type Metrics struct {
-	httpDuration   metric.Int64Histogram
+	httpDuration   metric.Float64Histogram
 	activeRequests metric.Int64UpDownCounter
 	tripsCreated   metric.Int64Counter
 	tripsCompleted metric.Int64Counter
@@ -25,9 +25,9 @@ type Metrics struct {
 func NewMetrics() (*Metrics, error) {
 	meter := otel.Meter("trip-service")
 
-	httpDuration, err := meter.Int64Histogram(
+	httpDuration, err := meter.Float64Histogram(
 		"http.server.request.duration",
-		metric.WithUnit("ms"),
+		metric.WithUnit("s"),
 		metric.WithDescription("Duration of HTTP server requests"),
 	)
 	if err != nil {
@@ -43,7 +43,7 @@ func NewMetrics() (*Metrics, error) {
 	}
 
 	tripsCreated, err := meter.Int64Counter(
-		"trips.created",
+		"tripgo.trips.created",
 		metric.WithDescription("Number of created trips"),
 	)
 	if err != nil {
@@ -51,7 +51,7 @@ func NewMetrics() (*Metrics, error) {
 	}
 
 	tripsCompleted, err := meter.Int64Counter(
-		"trips.completed",
+		"tripgo.trips.completed",
 		metric.WithDescription("Number of completed trips"),
 	)
 	if err != nil {
@@ -66,7 +66,7 @@ func NewMetrics() (*Metrics, error) {
 	}
 
 	activeTripsGauge, err := meter.Int64ObservableGauge(
-		"trips.active",
+		"tripgo.trips.active",
 		metric.WithDescription("Number of active trips"),
 	)
 	if err != nil {
@@ -88,12 +88,17 @@ func NewMetrics() (*Metrics, error) {
 }
 
 // RequestStarted records the start of an HTTP request.
-func (m *Metrics) RequestStarted(ctx context.Context) {
+func (m *Metrics) RequestStarted(ctx context.Context, method string, route string) {
 	if m == nil {
 		return
 	}
 
-	m.activeRequests.Add(ctx, 1)
+	attributes := metric.WithAttributes(
+		attribute.String("http.request.method", method),
+		attribute.String("http.route", route),
+	)
+
+	m.activeRequests.Add(ctx, 1, attributes)
 }
 
 // RequestFinished records the completion and duration of an HTTP request.
@@ -114,8 +119,9 @@ func (m *Metrics) RequestFinished(
 		attribute.Int("http.response.status_code", status),
 	)
 
-	m.activeRequests.Add(ctx, -1)
-	m.httpDuration.Record(ctx, duration.Milliseconds(), attributes)
+	m.activeRequests.Add(ctx, -1, attributes)
+
+	m.httpDuration.Record(ctx, duration.Seconds(), attributes)
 }
 
 // TripCreated records the creation of a trip.

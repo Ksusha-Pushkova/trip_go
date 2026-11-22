@@ -20,13 +20,14 @@ run: ## запускает сервис
 
 
 .PHONY: generate
-generate: ## генерирует код из OpenAPI
+generate: ## генерирует код из OpenAPI и моки
 	go tool oapi-codegen \
 		-generate types,chi-server \
 		-package api \
 		-include-operation-ids createTrip,getTrip,finishTrip,health,ready \
 		-o api/api.gen.go \
 		contracts/openapi/trip-service.openapi.yaml
+	go generate ./...
 
 
 .PHONY: migrate

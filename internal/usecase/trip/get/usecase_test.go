@@ -27,7 +27,6 @@ func TestUseCase_Execute_Success(t *testing.T) {
 	uc := New(repo)
 
 	result, err := uc.Execute(context.Background(), id)
-
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

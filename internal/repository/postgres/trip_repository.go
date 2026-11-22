@@ -6,13 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	tripdomain "github.com/Ksusha-Pushkova/trip_go/internal/domain/trip"
 	"github.com/Masterminds/squirrel"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
-
-	tripdomain "github.com/Ksusha-Pushkova/trip_go/internal/domain/trip"
 )
 
 // TripRepository defines operations for managing trips in PostgreSQL.
@@ -120,7 +119,6 @@ func (r *tripRepository) Create(
 		).
 		PlaceholderFormat(squirrel.Dollar).
 		ToSql()
-
 	if err != nil {
 		return fmt.Errorf("build insert query: %w", err)
 	}
@@ -168,7 +166,6 @@ func (r *tripRepository) GetByID(
 		Where(squirrel.Eq{"id": id}).
 		PlaceholderFormat(squirrel.Dollar).
 		ToSql()
-
 	if err != nil {
 		return nil, fmt.Errorf("build select query: %w", err)
 	}
@@ -221,7 +218,6 @@ func (r *tripRepository) CountActive(ctx context.Context) (int64, error) {
 		`SELECT COUNT(*) FROM trips WHERE status = $1`,
 		tripdomain.StatusActive,
 	).Scan(&count)
-
 	if err != nil {
 		return 0, fmt.Errorf("count active trips: %w", err)
 	}
@@ -245,7 +241,6 @@ func (r *tripRepository) Finish(
 		}).
 		PlaceholderFormat(squirrel.Dollar).
 		ToSql()
-
 	if err != nil {
 		return false, fmt.Errorf("build update query: %w", err)
 	}
@@ -294,7 +289,6 @@ func (r *tripRepository) AddStatusHistory(
 		).
 		PlaceholderFormat(squirrel.Dollar).
 		ToSql()
-
 	if err != nil {
 		return fmt.Errorf("build insert: %w", err)
 	}

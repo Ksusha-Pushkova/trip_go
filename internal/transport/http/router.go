@@ -5,10 +5,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/go-chi/chi/v5"
-
 	"github.com/Ksusha-Pushkova/trip_go/api"
 	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
+	"github.com/go-chi/chi/v5"
 )
 
 // NewRouter creates an HTTP router with middleware and API handlers.

@@ -5,7 +5,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"time"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/Ksusha-Pushkova/trip_go/internal/repository/postgres"
@@ -86,11 +85,8 @@ func New(
 }
 
 // Run starts the application services.
-func (c *Container) Run(
-	ctx context.Context,
-	shutdownTimeout time.Duration,
-) error {
-	return c.server.Run(ctx, shutdownTimeout)
+func (c *Container) Run(ctx context.Context) error {
+	return c.server.Run(ctx)
 }
 
 // Close releases application resources.

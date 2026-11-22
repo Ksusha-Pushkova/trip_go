@@ -23,11 +23,7 @@ func main() {
 }
 
 func run() error {
-	ctx, stop := signal.NotifyContext(
-		context.Background(),
-		syscall.SIGINT,
-		syscall.SIGTERM,
-	)
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
 	cfg, err := config.Load()
@@ -35,24 +31,15 @@ func run() error {
 		return fmt.Errorf("load config: %w", err)
 	}
 
-	appLogger := logger.New(cfg.LogLevel)
+	appLogger := logger.New(cfg.LogLevel, cfg.ServiceName)
 
-	telemetryProvider, err := telemetry.New(
-		ctx,
-		cfg.OTLPEndpoint,
-		cfg.ServiceName,
-	)
+	telemetryProvider, err := telemetry.New(ctx, cfg.OTLPEndpoint, cfg.ServiceName, cfg.OTLPProtocol)
 	if err != nil {
 		return fmt.Errorf("initialize telemetry: %w", err)
 	}
-
 	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(
-			context.Background(),
-			cfg.ShutdownTimeout,
-		)
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
 		defer cancel()
-
 		if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
 			appLogger.Error("shutdown telemetry", "error", err)
 		}
@@ -66,9 +53,26 @@ func run() error {
 
 	appLogger.Info("application started")
 
-	if err := app.Run(ctx, cfg.ShutdownTimeout); err != nil {
+	<-ctx.Done()
+	appLogger.Info("shutdown signal received, starting graceful shutdown")
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
+	defer cancel()
+
+	telemetryProviderShutdownDone := make(chan struct{})
+	go func() {
+		if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
+			appLogger.Error("shutdown telemetry", "error", err)
+		}
+		close(telemetryProviderShutdownDone)
+	}()
+
+	err = app.Run(shutdownCtx)
+	if err != nil {
 		return fmt.Errorf("server run: %w", err)
 	}
 
+	<-telemetryProviderShutdownDone
+	appLogger.Info("application stopped")
 	return nil
 }

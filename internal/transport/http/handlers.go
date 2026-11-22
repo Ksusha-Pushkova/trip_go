@@ -9,10 +9,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/Ksusha-Pushkova/trip_go/api"
 	tripdomain "github.com/Ksusha-Pushkova/trip_go/internal/domain/trip"
+	"github.com/google/uuid"
 )
 
 // Handlers implements the HTTP handlers for trip and health endpoints.
@@ -98,9 +97,11 @@ func (h *Handlers) CreateTrip(
 	r *http.Request,
 	_ api.CreateTripParams,
 ) {
-	var body api.TripData
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
 
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	var body api.TripData
+	if err := dec.Decode(&body); err != nil {
 		h.logger.Warn(
 			"invalid createTrip body",
 			"error",
@@ -113,7 +114,26 @@ func (h *Handlers) CreateTrip(
 			http.StatusBadRequest,
 			"invalid_request",
 			"Invalid request",
-			"Request body is not valid JSON",
+			"Request body is not valid JSON or contains unknown fields",
+		)
+
+		return
+	}
+
+	if dec.More() {
+		h.logger.Warn(
+			"invalid createTrip body",
+			"error",
+			"multiple JSON objects",
+		)
+
+		writeProblem(
+			w,
+			r,
+			http.StatusBadRequest,
+			"invalid_request",
+			"Invalid request",
+			"Request body must contain only one JSON object",
 		)
 
 		return

@@ -1,11 +1,10 @@
 package trip
 
 import (
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
-
-	"fmt"
 )
 
 // Status represents the current state of a trip.

@@ -51,7 +51,6 @@ func TestUseCase_Execute_Success(t *testing.T) {
 		Return(nil)
 
 	result, err := uc.Execute(ctx, tripID)
-
 	if err != nil {
 		t.Fatalf("expected no error, got %v", err)
 	}

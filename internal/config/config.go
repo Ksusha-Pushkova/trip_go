@@ -15,6 +15,7 @@ type Config struct {
 	LogLevel        string
 	ShutdownTimeout time.Duration
 	OTLPEndpoint    string
+	OTLPProtocol    string
 	ServiceName     string
 }
 
@@ -160,6 +161,7 @@ func Load() (Config, error) {
 		},
 		LogLevel:        getStringEnv("LOG_LEVEL", "info"),
 		OTLPEndpoint:    getStringEnv("OTEL_EXPORTER_OTLP_ENDPOINT", "localhost:4317"),
+		OTLPProtocol:    getStringEnv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc"),
 		ServiceName:     getStringEnv("OTEL_SERVICE_NAME", "trip-service"),
 		ShutdownTimeout: shutdownTimeout,
 	}, nil
