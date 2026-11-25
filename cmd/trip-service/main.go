@@ -3,11 +3,13 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/Ksusha-Pushkova/trip_go/internal/container"
@@ -23,7 +25,11 @@ func main() {
 }
 
 func run() error {
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	ctx, stop := signal.NotifyContext(
+		context.Background(),
+		syscall.SIGINT,
+		syscall.SIGTERM,
+	)
 	defer stop()
 
 	cfg, err := config.Load()
@@ -33,46 +39,66 @@ func run() error {
 
 	appLogger := logger.New(cfg.LogLevel, cfg.ServiceName)
 
-	telemetryProvider, err := telemetry.New(ctx, cfg.OTLPEndpoint, cfg.ServiceName, cfg.OTLPProtocol)
+	telemetryProvider, err := telemetry.New(
+		ctx,
+		cfg.OTLPEndpoint,
+		cfg.ServiceName,
+		cfg.OTLPProtocol,
+	)
 	if err != nil {
 		return fmt.Errorf("initialize telemetry: %w", err)
 	}
-	defer func() {
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-		defer cancel()
-		if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
-			appLogger.Error("shutdown telemetry", "error", err)
-		}
-	}()
 
 	app, err := container.New(ctx, cfg, appLogger)
 	if err != nil {
+		shutdownCtx, cancel := context.WithTimeout(
+			context.Background(),
+			cfg.ShutdownTimeout,
+		)
+		defer cancel()
+		if shutdownErr := telemetryProvider.Shutdown(shutdownCtx); shutdownErr != nil {
+			appLogger.Error("shutdown telemetry", "error", shutdownErr)
+		}
 		return fmt.Errorf("initialize application: %w", err)
 	}
 	defer app.Close()
 
 	appLogger.Info("application started")
 
-	<-ctx.Done()
-	appLogger.Info("shutdown signal received, starting graceful shutdown")
-
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), cfg.ShutdownTimeout)
-	defer cancel()
-
-	telemetryProviderShutdownDone := make(chan struct{})
+	serverErr := make(chan error, 1)
 	go func() {
-		if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
-			appLogger.Error("shutdown telemetry", "error", err)
-		}
-		close(telemetryProviderShutdownDone)
+		serverErr <- app.Run(ctx)
 	}()
 
-	err = app.Run(shutdownCtx)
-	if err != nil {
-		return fmt.Errorf("server run: %w", err)
+	select {
+	case err := <-serverErr:
+		if err != nil {
+			return fmt.Errorf("server run: %w", err)
+		}
+	case <-ctx.Done():
+		appLogger.Info("shutdown signal received, starting graceful shutdown")
 	}
 
-	<-telemetryProviderShutdownDone
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		cfg.ShutdownTimeout,
+	)
+	defer cancel()
+
+	if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
+		appLogger.Error("shutdown telemetry", "error", err)
+	}
+
+	// If the server is still running, app.Run returns after graceful shutdown.
+	select {
+	case err := <-serverErr:
+		if err != nil && !errors.Is(err, context.Canceled) {
+			return fmt.Errorf("server shutdown: %w", err)
+		}
+	case <-time.After(cfg.ShutdownTimeout):
+		return fmt.Errorf("server shutdown timed out")
+	}
+
 	appLogger.Info("application stopped")
 	return nil
 }

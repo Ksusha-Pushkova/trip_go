@@ -80,12 +80,13 @@ func LoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
+			rw := &responseWriter{ResponseWriter: w}
 
 			defer func() {
 				rec := recover()
 
 				status := http.StatusOK
-				if rw, ok := w.(*responseWriter); ok && rw.status != 0 {
+				if rw.status != 0 {
 					status = rw.status
 				} else if rec != nil {
 					status = http.StatusInternalServerError
@@ -122,7 +123,7 @@ func LoggingMiddleware(logger *slog.Logger) func(http.Handler) http.Handler {
 				}
 			}()
 
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(rw, r)
 		})
 	}
 }

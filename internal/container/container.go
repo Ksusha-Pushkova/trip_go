@@ -76,6 +76,7 @@ func New(
 		cfg.HTTP,
 		router,
 		appLogger,
+		cfg.ShutdownTimeout,
 	)
 
 	return &Container{

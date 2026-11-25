@@ -3,16 +3,19 @@ package httptransport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 )
 
 // Server manages the HTTP server lifecycle.
 type Server struct {
-	httpServer *http.Server
-	logger     *slog.Logger
+	httpServer      *http.Server
+	logger          *slog.Logger
+	shutdownTimeout time.Duration
 }
 
 // NewServer creates a new HTTP server using the provided configuration.
@@ -20,6 +23,7 @@ func NewServer(
 	cfg config.HTTPConfig,
 	handler http.Handler,
 	logger *slog.Logger,
+	shutdownTimeout time.Duration,
 ) *Server {
 	return &Server{
 		httpServer: &http.Server{
@@ -30,7 +34,8 @@ func NewServer(
 			WriteTimeout:      cfg.WriteTimeout,
 			IdleTimeout:       cfg.IdleTimeout,
 		},
-		logger: logger,
+		logger:          logger,
+		shutdownTimeout: shutdownTimeout,
 	}
 }
 
@@ -40,21 +45,39 @@ func (s *Server) Run(ctx context.Context) error {
 
 	go func() {
 		s.logger.Info("http server starting", "addr", s.httpServer.Addr)
-		if err := s.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+
+		if err := s.httpServer.ListenAndServe(); err != nil &&
+			!errors.Is(err, http.ErrServerClosed) {
 			errCh <- err
 		}
 	}()
 
 	select {
 	case err := <-errCh:
-		return err
+		return fmt.Errorf("listen and serve: %w", err)
+
 	case <-ctx.Done():
 		s.logger.Info("http server shutting down")
 	}
 
-	if err := s.httpServer.Shutdown(ctx); err != nil {
+	shutdownCtx, cancel := context.WithTimeout(
+		context.Background(),
+		s.shutdownTimeout,
+	)
+	defer cancel()
+
+	if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
 		s.logger.Error("http server shutdown error", "error", err)
-		return err
+
+		if closeErr := s.httpServer.Close(); closeErr != nil {
+			return fmt.Errorf(
+				"shutdown HTTP server: %w; force close: %v",
+				err,
+				closeErr,
+			)
+		}
+
+		return fmt.Errorf("shutdown HTTP server: %w", err)
 	}
 
 	s.logger.Info("http server stopped")
