@@ -20,6 +20,9 @@ type TripRepository interface {
 	GetByID(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, error)
 	Finish(ctx context.Context, id uuid.UUID, at time.Time) (bool, error)
 	CountActive(ctx context.Context) (int64, error)
+	SavePosition(ctx context.Context, pos tripdomain.Position) (int64, error)
+	GetDriverID(ctx context.Context, tripID uuid.UUID) (uuid.UUID, error)
+	GetPositions(ctx context.Context, tripID uuid.UUID) ([]tripdomain.Position, error)
 	AddStatusHistory(
 		ctx context.Context,
 		tripID uuid.UUID,
@@ -27,6 +30,10 @@ type TripRepository interface {
 		to tripdomain.Status,
 		reason string,
 	) error
+	GetStaleTrips(
+		ctx context.Context,
+		staleAfter time.Duration,
+	) ([]uuid.UUID, error)
 }
 
 type executor interface {
@@ -305,6 +312,155 @@ func (r *tripRepository) AddStatusHistory(
 	}
 
 	return nil
+}
+
+// GetStaleTrips returns IDs of active trips that have not received
+// a position update for longer than staleAfter.
+func (r *tripRepository) GetStaleTrips(
+	ctx context.Context,
+	staleAfter time.Duration,
+) ([]uuid.UUID, error) {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	query := `
+		SELECT id
+		FROM trips
+		WHERE status = 'active'
+		  AND COALESCE(last_position_at, started_at)
+		      < now() - ($1 * INTERVAL '1 second')
+		ORDER BY COALESCE(last_position_at, started_at) ASC
+	`
+
+	rows, err := r.getExecutor(ctx).Query(
+		queryCtx,
+		query,
+		staleAfter.Seconds(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("query stale trips: %w", err)
+	}
+	defer rows.Close()
+
+	var ids []uuid.UUID
+
+	for rows.Next() {
+		var id uuid.UUID
+
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("scan stale trip id: %w", err)
+		}
+
+		ids = append(ids, id)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows iteration error: %w", err)
+	}
+
+	return ids, nil
+}
+
+// SavePosition вставляет координату и обновляет last_position_at в одной транзакции.
+func (r *tripRepository) SavePosition(
+	ctx context.Context,
+	pos tripdomain.Position,
+) (int64, error) {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	insertQuery := `
+        INSERT INTO trip_positions (trip_id, latitude, longitude, recorded_at)
+        VALUES ($1, $2, $3, $4)
+        RETURNING id
+    `
+
+	var positionID int64
+	err := r.getExecutor(ctx).QueryRow(
+		queryCtx,
+		insertQuery,
+		pos.TripID,
+		pos.Latitude,
+		pos.Longitude,
+		pos.RecordedAt,
+	).Scan(&positionID)
+	if err != nil {
+		return 0, fmt.Errorf("insert position: %w", err)
+	}
+
+	updateQuery := `
+        UPDATE trips
+        SET last_position_at = GREATEST(COALESCE(last_position_at, started_at), $1)
+        WHERE id = $2 AND status = 'active'
+    `
+
+	tag, err := r.getExecutor(ctx).Exec(
+		queryCtx,
+		updateQuery,
+		pos.RecordedAt,
+		pos.TripID,
+	)
+	if err != nil {
+		return 0, fmt.Errorf("update last_position_at: %w", err)
+	}
+
+	if tag.RowsAffected() == 0 {
+		return 0, tripdomain.ErrTripCompleted
+	}
+
+	return positionID, nil
+}
+
+func (r *tripRepository) GetDriverID(ctx context.Context, tripID uuid.UUID) (uuid.UUID, error) {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	var driverID uuid.UUID
+	err := r.getExecutor(ctx).QueryRow(
+		queryCtx,
+		"SELECT driver_id FROM trips WHERE id = $1",
+		tripID,
+	).Scan(&driverID)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return uuid.Nil, tripdomain.ErrTripNotFound
+		}
+		return uuid.Nil, fmt.Errorf("get driver id: %w", err)
+	}
+
+	return driverID, nil
+}
+
+func (r *tripRepository) GetPositions(ctx context.Context, tripID uuid.UUID) ([]tripdomain.Position, error) {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	query := `
+		SELECT id, trip_id, latitude, longitude, recorded_at
+		FROM trip_positions
+		WHERE trip_id = $1
+		ORDER BY recorded_at ASC, id ASC
+	`
+	rows, err := r.getExecutor(ctx).Query(queryCtx, query, tripID)
+	if err != nil {
+		return nil, fmt.Errorf("query positions: %w", err)
+	}
+	defer rows.Close()
+
+	var positions []tripdomain.Position
+	for rows.Next() {
+		var p tripdomain.Position
+		if err := rows.Scan(&p.ID, &p.TripID, &p.Latitude, &p.Longitude, &p.RecordedAt); err != nil {
+			return nil, fmt.Errorf("scan position: %w", err)
+		}
+		positions = append(positions, p)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("rows iteration: %w", err)
+	}
+
+	return positions, nil
 }
 
 func isDriverBusyViolation(err error) bool {

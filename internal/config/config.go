@@ -17,6 +17,13 @@ type Config struct {
 	OTLPEndpoint    string
 	OTLPProtocol    string
 	ServiceName     string
+
+	PositionCheckInterval time.Duration
+	PositionStaleAfter    time.Duration
+	PositionWorkers       int32
+	PositionQueueSize     int32
+	PushHTTPURL           string
+	PushRequestTimeout    time.Duration
 }
 
 // HTTPConfig contains HTTP server configuration and timeout settings.
@@ -46,74 +53,47 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
-	shutdownTimeout, err := getPositiveDurationEnv(
-		"SHUTDOWN_TIMEOUT",
-		10*time.Second,
-	)
+	shutdownTimeout, err := getPositiveDurationEnv("SHUTDOWN_TIMEOUT", 10*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
 
-	readTimeout, err := getPositiveDurationEnv(
-		"HTTP_READ_TIMEOUT",
-		10*time.Second,
-	)
+	readTimeout, err := getPositiveDurationEnv("HTTP_READ_TIMEOUT", 10*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
 
-	readHeaderTimeout, err := getPositiveDurationEnv(
-		"HTTP_READ_HEADER_TIMEOUT",
-		5*time.Second,
-	)
+	readHeaderTimeout, err := getPositiveDurationEnv("HTTP_READ_HEADER_TIMEOUT", 5*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
 
-	writeTimeout, err := getPositiveDurationEnv(
-		"HTTP_WRITE_TIMEOUT",
-		15*time.Second,
-	)
+	writeTimeout, err := getPositiveDurationEnv("HTTP_WRITE_TIMEOUT", 15*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
 
-	idleTimeout, err := getPositiveDurationEnv(
-		"HTTP_IDLE_TIMEOUT",
-		60*time.Second,
-	)
+	idleTimeout, err := getPositiveDurationEnv("HTTP_IDLE_TIMEOUT", 60*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
 
-	maxConnLifetime, err := getPositiveDurationEnv(
-		"DATABASE_MAX_CONN_LIFETIME",
-		30*time.Minute,
-	)
+	maxConnLifetime, err := getPositiveDurationEnv("DATABASE_MAX_CONN_LIFETIME", 30*time.Minute)
 	if err != nil {
 		return Config{}, err
 	}
 
-	maxConnIdleTime, err := getPositiveDurationEnv(
-		"DATABASE_MAX_CONN_IDLE_TIME",
-		5*time.Minute,
-	)
+	maxConnIdleTime, err := getPositiveDurationEnv("DATABASE_MAX_CONN_IDLE_TIME", 5*time.Minute)
 	if err != nil {
 		return Config{}, err
 	}
 
-	connectTimeout, err := getPositiveDurationEnv(
-		"DATABASE_CONNECT_TIMEOUT",
-		5*time.Second,
-	)
+	connectTimeout, err := getPositiveDurationEnv("DATABASE_CONNECT_TIMEOUT", 5*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
 
-	queryTimeout, err := getPositiveDurationEnv(
-		"DATABASE_QUERY_TIMEOUT",
-		3*time.Second,
-	)
+	queryTimeout, err := getPositiveDurationEnv("DATABASE_QUERY_TIMEOUT", 3*time.Second)
 	if err != nil {
 		return Config{}, err
 	}
@@ -137,9 +117,40 @@ func Load() (Config, error) {
 	}
 
 	if minConns > maxConns {
-		return Config{}, fmt.Errorf(
-			"DATABASE_MIN_CONNS must be less than or equal to DATABASE_MAX_CONNS",
-		)
+		return Config{}, fmt.Errorf("DATABASE_MIN_CONNS must be less than or equal to DATABASE_MAX_CONNS")
+	}
+
+	posCheckInterval, err := getPositiveDurationEnv("POSITION_CHECK_INTERVAL", 30*time.Second)
+	if err != nil {
+		return Config{}, err
+	}
+
+	posStaleAfter, err := getPositiveDurationEnv("POSITION_STALE_AFTER", 60*time.Second)
+	if err != nil {
+		return Config{}, err
+	}
+
+	posWorkers, err := getInt32Env("POSITION_WORKERS", 4)
+	if err != nil {
+		return Config{}, err
+	}
+
+	posQueueSize, err := getInt32Env("POSITION_QUEUE_SIZE", 100)
+	if err != nil {
+		return Config{}, err
+	}
+
+	if posWorkers <= 0 {
+		return Config{}, fmt.Errorf("POSITION_WORKERS must be positive")
+	}
+
+	if posQueueSize <= 0 {
+		return Config{}, fmt.Errorf("POSITION_QUEUE_SIZE must be positive")
+	}
+
+	pushTimeout, err := getPositiveDurationEnv("PUSH_REQUEST_TIMEOUT", time.Second)
+	if err != nil {
+		return Config{}, err
 	}
 
 	return Config{
@@ -164,18 +175,21 @@ func Load() (Config, error) {
 		OTLPProtocol:    getStringEnv("OTEL_EXPORTER_OTLP_PROTOCOL", "grpc"),
 		ServiceName:     getStringEnv("OTEL_SERVICE_NAME", "trip-service"),
 		ShutdownTimeout: shutdownTimeout,
+
+		PositionCheckInterval: posCheckInterval,
+		PositionStaleAfter:    posStaleAfter,
+		PositionWorkers:       posWorkers,
+		PositionQueueSize:     posQueueSize,
+		PushHTTPURL:           getStringEnv("PUSH_HTTP_URL", "http://localhost:8090"),
+		PushRequestTimeout:    pushTimeout,
 	}, nil
 }
 
 func getRequiredEnv(name string) (string, error) {
 	value := os.Getenv(name)
 	if value == "" {
-		return "", fmt.Errorf(
-			"required environment variable %s is not set",
-			name,
-		)
+		return "", fmt.Errorf("required environment variable %s is not set", name)
 	}
-
 	return value, nil
 }
 
@@ -183,14 +197,10 @@ func getStringEnv(name, defaultVal string) string {
 	if value := os.Getenv(name); value != "" {
 		return value
 	}
-
 	return defaultVal
 }
 
-func getPositiveDurationEnv(
-	name string,
-	defaultVal time.Duration,
-) (time.Duration, error) {
+func getPositiveDurationEnv(name string, defaultVal time.Duration) (time.Duration, error) {
 	value := os.Getenv(name)
 	if value == "" {
 		return defaultVal, nil
@@ -198,18 +208,11 @@ func getPositiveDurationEnv(
 
 	duration, err := time.ParseDuration(value)
 	if err != nil {
-		return 0, fmt.Errorf(
-			"invalid duration in %s: %w",
-			name,
-			err,
-		)
+		return 0, fmt.Errorf("invalid duration in %s: %w", name, err)
 	}
 
 	if duration <= 0 {
-		return 0, fmt.Errorf(
-			"%s must be positive",
-			name,
-		)
+		return 0, fmt.Errorf("%s must be positive", name)
 	}
 
 	return duration, nil
@@ -223,11 +226,7 @@ func getInt32Env(name string, defaultVal int32) (int32, error) {
 
 	number, err := strconv.ParseInt(value, 10, 32)
 	if err != nil {
-		return 0, fmt.Errorf(
-			"invalid integer in %s: %w",
-			name,
-			err,
-		)
+		return 0, fmt.Errorf("invalid integer in %s: %w", name, err)
 	}
 
 	return int32(number), nil

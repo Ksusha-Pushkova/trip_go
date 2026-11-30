@@ -60,7 +60,7 @@ func TracingMiddleware() func(http.Handler) http.Handler {
 					if err, ok := rec.(error); ok {
 						span.RecordError(err)
 					} else {
-						span.RecordError(fmt.Errorf("%v", rec)) // Или просто пропустить
+						span.RecordError(fmt.Errorf("%v", rec))
 					}
 					panic(rec)
 				}

@@ -18,6 +18,30 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
+type mockSavePositionUseCase struct {
+	positionID int64
+	err        error
+	saved      tripdomain.Position
+}
+
+func (m *mockSavePositionUseCase) Execute(
+	_ context.Context,
+	pos tripdomain.Position,
+) (int64, error) {
+	m.saved = pos
+	return m.positionID, m.err
+}
+
+type mockPositionPool struct {
+	cancelledTripID uuid.UUID
+	called          bool
+}
+
+func (m *mockPositionPool) CancelInQueue(tripID uuid.UUID) {
+	m.cancelledTripID = tripID
+	m.called = true
+}
+
 func TestCreateTrip_Success(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
@@ -41,6 +65,9 @@ func TestCreateTrip_Success(t *testing.T) {
 		createUC,
 		getUC,
 		finishUC,
+		nil,
+		nil,
+		nil,
 		nil,
 		0,
 	)
@@ -102,8 +129,7 @@ func TestCreateTrip_InvalidBody(t *testing.T) {
 		createUC,
 		getUC,
 		finishUC,
-		nil,
-		0,
+		nil, nil, nil, nil, 0,
 	)
 
 	req := httptest.NewRequest(
@@ -133,7 +159,7 @@ func TestCreateTrip_DriverBusy(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(tripdomain.ErrDriverBusy)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
 
 	userID := tripdomain.Trip{}.ID
 	driverID := tripdomain.Trip{}.ID
@@ -182,7 +208,7 @@ func TestGetTrip_NotFound(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(nil, tripdomain.ErrTripNotFound)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
 
 	tripID := api.TripId{}
 	tripID[0] = 1
@@ -239,7 +265,7 @@ func TestGetTrip_Success(t *testing.T) {
 		Execute(gomock.Any(), tripID).
 		Return(expectedTrip, nil)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -292,7 +318,7 @@ func TestFinishTrip_Success(t *testing.T) {
 		Execute(gomock.Any(), tripID).
 		Return(expectedTrip, nil)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -330,7 +356,7 @@ func TestFinishTrip_AlreadyCompleted(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(nil, tripdomain.ErrTripCompleted)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
 
 	tripID := uuid.New()
 
@@ -365,7 +391,7 @@ func TestGetTrip_InternalError(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(nil, errors.New("database password leaked"))
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
 
 	tripID := uuid.New()
 
@@ -402,6 +428,7 @@ func TestReady_Success(t *testing.T) {
 		NewMockcreateUseCase(ctrl),
 		NewMockgetUseCase(ctrl),
 		NewMockfinishUseCase(ctrl),
+		nil, nil, nil,
 		readiness,
 		time.Second,
 	)
@@ -431,6 +458,7 @@ func TestReady_DatabaseUnavailable(t *testing.T) {
 		NewMockcreateUseCase(ctrl),
 		NewMockgetUseCase(ctrl),
 		NewMockfinishUseCase(ctrl),
+		nil, nil, nil,
 		readiness,
 		time.Second,
 	)
@@ -442,5 +470,143 @@ func TestReady_DatabaseUnavailable(t *testing.T) {
 
 	if rec.Code != http.StatusServiceUnavailable {
 		t.Fatalf("expected status 503, got %d", rec.Code)
+	}
+}
+
+func TestSavePosition_Success(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	tripID := uuid.New()
+	positionID := int64(42)
+	recordedAt := time.Now().UTC().Truncate(time.Second)
+
+	saveUC := &mockSavePositionUseCase{
+		positionID: positionID,
+	}
+	pool := &mockPositionPool{}
+
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+
+	h := NewHandlers(
+		logger,
+		NewMockcreateUseCase(ctrl),
+		NewMockgetUseCase(ctrl),
+		NewMockfinishUseCase(ctrl),
+		saveUC,
+		pool,
+		nil,
+		nil,
+		0,
+	)
+
+	body := api.PositionData{
+		Coordinates: api.Coordinates{
+			Latitude:  55.75,
+			Longitude: 37.61,
+		},
+		RecordedAt: recordedAt,
+	}
+
+	bodyJSON, err := json.Marshal(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	req := httptest.NewRequest(
+		http.MethodPost,
+		"/api/v1/trips/"+tripID.String()+"/positions",
+		bytes.NewReader(bodyJSON),
+	)
+	rec := httptest.NewRecorder()
+
+	h.SavePosition(rec, req, tripID)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("expected status 201, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var response api.TripPosition
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+
+	if response.Id != positionID {
+		t.Errorf("expected position ID %d, got %d", positionID, response.Id)
+	}
+
+	if saveUC.saved.TripID != tripID {
+		t.Errorf("expected trip ID %s, got %s", tripID, saveUC.saved.TripID)
+	}
+
+	if !pool.called || pool.cancelledTripID != tripID {
+		t.Error("expected position pool task to be cancelled")
+	}
+}
+
+func TestGetPositions_Success(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	tripID := uuid.New()
+	recordedAt := time.Now().UTC().Truncate(time.Second)
+
+	getUC := NewMockgetUseCase(ctrl)
+
+	getUC.EXPECT().
+		GetPositions(gomock.Any(), tripID).
+		Return([]tripdomain.Position{
+			{
+				ID:         42,
+				TripID:     tripID,
+				Latitude:   55.75,
+				Longitude:  37.61,
+				RecordedAt: recordedAt,
+			},
+		}, nil)
+
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+
+	h := NewHandlers(
+		logger,
+		NewMockcreateUseCase(ctrl),
+		getUC,
+		NewMockfinishUseCase(ctrl),
+		nil,
+		nil,
+		nil,
+		nil,
+		0,
+	)
+
+	req := httptest.NewRequest(
+		http.MethodGet,
+		"/api/v1/trips/"+tripID.String()+"/positions",
+		nil,
+	)
+	rec := httptest.NewRecorder()
+
+	h.GetPositions(rec, req, tripID)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected status 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var response struct {
+		Positions []api.TripPosition `json:"positions"`
+	}
+
+	if err := json.NewDecoder(rec.Body).Decode(&response); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(response.Positions) != 1 {
+		t.Fatalf("expected 1 position, got %d", len(response.Positions))
+	}
+
+	if response.Positions[0].Id != 42 {
+		t.Errorf("expected position ID 42, got %d", response.Positions[0].Id)
+	}
+
+	if response.Positions[0].Coordinates.Latitude != 55.75 {
+		t.Errorf("unexpected latitude: %v", response.Positions[0].Coordinates.Latitude)
 	}
 }

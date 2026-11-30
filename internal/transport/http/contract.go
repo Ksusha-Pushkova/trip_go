@@ -16,6 +16,7 @@ type createUseCase interface {
 
 type getUseCase interface {
 	Execute(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, error)
+	GetPositions(ctx context.Context, tripID uuid.UUID) ([]tripdomain.Position, error)
 }
 
 type finishUseCase interface {

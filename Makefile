@@ -24,7 +24,7 @@ generate: ## генерирует код из OpenAPI и моки
 	go tool oapi-codegen \
 		-generate types,chi-server \
 		-package api \
-		-include-operation-ids createTrip,getTrip,finishTrip,health,ready \
+		-include-operation-ids createTrip,getTrip,finishTrip,health,ready,createTripPosition,listTripPositions \
 		-o api/api.gen.go \
 		contracts/openapi/trip-service.openapi.yaml
 	go generate ./...

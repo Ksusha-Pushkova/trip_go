@@ -257,3 +257,52 @@ func TestTripRepository_TransactionRollback(t *testing.T) {
 		t.Fatalf("trip should be rolled back, got error: %v", err)
 	}
 }
+
+func TestTripRepository_SavePositionRollbackWhenTripCompleted(t *testing.T) {
+	pool := newIntegrationPool(t)
+	repo := NewTripRepository(pool, 5*time.Second)
+	txManager := NewTxManager(pool, 5*time.Second)
+
+	trip := newTestTrip()
+	trip.Status = tripdomain.StatusCompleted
+
+	finishedAt := time.Now().UTC()
+	trip.FinishedAt = &finishedAt
+	cleanupTestTrip(t, pool, trip.ID)
+
+	ctx := context.Background()
+
+	if err := repo.Create(ctx, trip); err != nil {
+		t.Fatalf("create trip: %v", err)
+	}
+
+	position := tripdomain.Position{
+		TripID:     trip.ID,
+		Latitude:   55.751244,
+		Longitude:  37.618423,
+		RecordedAt: time.Now().UTC(),
+	}
+
+	err := txManager.Do(ctx, func(txCtx context.Context) error {
+		_, err := repo.SavePosition(txCtx, position)
+		return err
+	})
+
+	if !errors.Is(err, tripdomain.ErrTripCompleted) {
+		t.Fatalf("error = %v, want ErrTripCompleted", err)
+	}
+
+	var count int
+	err = pool.QueryRow(
+		ctx,
+		"SELECT COUNT(*) FROM trip_positions WHERE trip_id = $1",
+		trip.ID,
+	).Scan(&count)
+	if err != nil {
+		t.Fatalf("count positions: %v", err)
+	}
+
+	if count != 0 {
+		t.Fatalf("positions count = %d, want 0 after rollback", count)
+	}
+}

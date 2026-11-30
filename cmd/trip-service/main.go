@@ -1,4 +1,3 @@
-// Package main starts the trip service application.
 package main
 
 import (
@@ -9,7 +8,6 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
-	"time"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/Ksusha-Pushkova/trip_go/internal/container"
@@ -56,27 +54,27 @@ func run() error {
 			cfg.ShutdownTimeout,
 		)
 		defer cancel()
+
 		if shutdownErr := telemetryProvider.Shutdown(shutdownCtx); shutdownErr != nil {
 			appLogger.Error("shutdown telemetry", "error", shutdownErr)
 		}
 		return fmt.Errorf("initialize application: %w", err)
 	}
-	defer app.Close()
-
-	appLogger.Info("application started")
 
 	serverErr := make(chan error, 1)
 	go func() {
 		serverErr <- app.Run(ctx)
 	}()
 
+	var runErr error
+
 	select {
 	case err := <-serverErr:
-		if err != nil {
-			return fmt.Errorf("server run: %w", err)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			runErr = fmt.Errorf("server run: %w", err)
 		}
 	case <-ctx.Done():
-		appLogger.Info("shutdown signal received, starting graceful shutdown")
+		appLogger.Info("shutdown signal received")
 	}
 
 	shutdownCtx, cancel := context.WithTimeout(
@@ -85,20 +83,16 @@ func run() error {
 	)
 	defer cancel()
 
-	if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
-		appLogger.Error("shutdown telemetry", "error", err)
+	if err := app.ShutdownHTTP(shutdownCtx); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("shutdown HTTP server: %w", err))
 	}
 
-	// If the server is still running, app.Run returns after graceful shutdown.
-	select {
-	case err := <-serverErr:
-		if err != nil && !errors.Is(err, context.Canceled) {
-			return fmt.Errorf("server shutdown: %w", err)
-		}
-	case <-time.After(cfg.ShutdownTimeout):
-		return fmt.Errorf("server shutdown timed out")
+	app.Close(shutdownCtx)
+
+	if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("shutdown telemetry: %w", err))
 	}
 
 	appLogger.Info("application stopped")
-	return nil
+	return runErr
 }

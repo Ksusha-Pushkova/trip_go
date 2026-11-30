@@ -95,6 +95,21 @@ func (mr *MockgetUseCaseMockRecorder) Execute(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Execute", reflect.TypeOf((*MockgetUseCase)(nil).Execute), ctx, id)
 }
 
+// GetPositions mocks base method.
+func (m *MockgetUseCase) GetPositions(ctx context.Context, tripID uuid.UUID) ([]trip.Position, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetPositions", ctx, tripID)
+	ret0, _ := ret[0].([]trip.Position)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetPositions indicates an expected call of GetPositions.
+func (mr *MockgetUseCaseMockRecorder) GetPositions(ctx, tripID any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPositions", reflect.TypeOf((*MockgetUseCase)(nil).GetPositions), ctx, tripID)
+}
+
 // MockfinishUseCase is a mock of finishUseCase interface.
 type MockfinishUseCase struct {
 	ctrl     *gomock.Controller
