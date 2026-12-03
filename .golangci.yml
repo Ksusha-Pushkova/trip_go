@@ -1,0 +1,65 @@
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - govet
+    - ineffassign
+    - staticcheck
+    - unused
+    - revive
+    - gocritic
+    - misspell
+    - unconvert
+    - unparam
+    - depguard
+    - bodyclose
+
+  settings:
+    depguard:
+      rules:
+        domain:
+          files:
+            - "**/internal/domain/**"
+          allow:
+            - $gostd
+            - "github.com/Ksusha-Pushkova/trip_go/internal/domain"
+            - "github.com/google/uuid"
+          deny:
+            - pkg: "github.com/Ksusha-Pushkova/trip_go/internal/repository"
+            - pkg: "github.com/Ksusha-Pushkova/trip_go/internal/usecase"
+            - pkg: "github.com/Ksusha-Pushkova/trip_go/internal/transport"
+        usecase:
+          files:
+            - "**/internal/usecase/**"
+          allow:
+            - $gostd
+            - "github.com/Ksusha-Pushkova/trip_go/internal/domain"
+            - "github.com/Ksusha-Pushkova/trip_go/internal/usecase"
+            - "github.com/google/uuid"
+            - "go.uber.org/mock/gomock"
+          deny:
+            - pkg: "github.com/Ksusha-Pushkova/trip_go/internal/repository"
+            - pkg: "github.com/Ksusha-Pushkova/trip_go/internal/transport"
+        transport:
+          files:
+            - "**/internal/transport/**"
+          deny:
+            - pkg: "github.com/jackc/pgx/v5"
+              desc: "transport must not use pgx directly"
+    gci:
+      sections:
+        - standard
+        - default
+        - prefix(github.com/Ksusha-Pushkova/trip_go)
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+    - gci
+    - gofumpt
