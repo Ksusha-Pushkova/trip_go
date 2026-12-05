@@ -3,18 +3,20 @@ package httptransport
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
-	"time"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 )
 
+// Server manages the HTTP server lifecycle.
 type Server struct {
 	httpServer *http.Server
 	logger     *slog.Logger
 }
 
+// NewServer creates a new HTTP server using the provided configuration.
 func NewServer(
 	cfg config.HTTPConfig,
 	handler http.Handler,
@@ -33,18 +35,12 @@ func NewServer(
 	}
 }
 
-func (s *Server) Run(
-	ctx context.Context,
-	shutdownTimeout time.Duration,
-) error {
+// Run starts the HTTP server and waits for cancellation or a server error.
+func (s *Server) Run(ctx context.Context) error {
 	errCh := make(chan error, 1)
 
 	go func() {
-		s.logger.Info(
-			"http server starting",
-			"addr",
-			s.httpServer.Addr,
-		)
+		s.logger.Info("http server starting", "addr", s.httpServer.Addr)
 
 		if err := s.httpServer.ListenAndServe(); err != nil &&
 			!errors.Is(err, http.ErrServerClosed) {
@@ -54,29 +50,30 @@ func (s *Server) Run(
 
 	select {
 	case err := <-errCh:
-		return err
-
+		return fmt.Errorf("listen and serve: %w", err)
 	case <-ctx.Done():
-		s.logger.Info("http server shutting down")
+		return nil
 	}
+}
 
-	shutdownCtx, cancel := context.WithTimeout(
-		context.Background(),
-		shutdownTimeout,
-	)
-	defer cancel()
+// Shutdown gracefully stops the HTTP server using the provided context.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.logger.Info("http server shutting down")
 
-	if err := s.httpServer.Shutdown(shutdownCtx); err != nil {
-		s.logger.Error(
-			"http server shutdown error",
-			"error",
-			err,
-		)
+	if err := s.httpServer.Shutdown(ctx); err != nil {
+		s.logger.Error("http server shutdown error", "error", err)
 
-		return err
+		if closeErr := s.httpServer.Close(); closeErr != nil {
+			return fmt.Errorf(
+				"shutdown HTTP server: %w; force close: %v",
+				err,
+				closeErr,
+			)
+		}
+
+		return fmt.Errorf("shutdown HTTP server: %w", err)
 	}
 
 	s.logger.Info("http server stopped")
-
 	return nil
 }
