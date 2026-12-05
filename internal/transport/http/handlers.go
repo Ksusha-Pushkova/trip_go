@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -36,6 +37,16 @@ type Handlers struct {
 	metrics              *telemetry.Metrics
 	readiness            readinessChecker
 	databaseQueryTimeout time.Duration
+}
+
+type savePositionRequest struct {
+	Coordinates *positionCoordinates `json:"coordinates"`
+	RecordedAt  *time.Time           `json:"recorded_at"`
+}
+
+type positionCoordinates struct {
+	Latitude  *float64 `json:"latitude"`
+	Longitude *float64 `json:"longitude"`
 }
 
 // NewHandlers creates a new set of HTTP handlers.
@@ -207,14 +218,37 @@ func (h *Handlers) SavePosition(
 	r *http.Request,
 	tripID api.TripId,
 ) {
-	var body api.PositionData
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+
+	var body savePositionRequest
+	if err := dec.Decode(&body); err != nil {
 		h.logger.Warn("invalid savePosition body", "error", err)
-		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Invalid request", "Request body is not valid JSON")
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Invalid request", "Request body is not valid JSON or contains unknown fields")
 		return
 	}
 
-	if err := validateCoordinates(body.Coordinates); err != nil {
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		h.logger.Warn("invalid savePosition body", "error", "multiple JSON values or trailing data")
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Invalid request", "Request body must contain only one JSON object")
+		return
+	}
+
+	if body.Coordinates == nil ||
+		body.Coordinates.Latitude == nil ||
+		body.Coordinates.Longitude == nil ||
+		body.RecordedAt == nil {
+		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Invalid request", "coordinates.latitude, coordinates.longitude and recorded_at are required")
+		return
+	}
+
+	coordinates := api.Coordinates{
+		Latitude:  *body.Coordinates.Latitude,
+		Longitude: *body.Coordinates.Longitude,
+	}
+
+	if err := validateCoordinates(coordinates); err != nil {
 		h.logger.Warn("savePosition validation failed", "error", err)
 		writeProblem(w, r, http.StatusBadRequest, "invalid_request", "Invalid request", err.Error())
 		return
@@ -228,9 +262,9 @@ func (h *Handlers) SavePosition(
 
 	pos := tripdomain.Position{
 		TripID:     tripID,
-		Latitude:   body.Coordinates.Latitude,
-		Longitude:  body.Coordinates.Longitude,
-		RecordedAt: body.RecordedAt,
+		Latitude:   coordinates.Latitude,
+		Longitude:  coordinates.Longitude,
+		RecordedAt: *body.RecordedAt,
 	}
 
 	positionID, err := h.savePositionUseCase.Execute(r.Context(), pos)
@@ -250,8 +284,8 @@ func (h *Handlers) SavePosition(
 	writeJSON(w, http.StatusCreated, api.TripPosition{
 		Id:          positionID,
 		TripId:      tripID,
-		Coordinates: body.Coordinates,
-		RecordedAt:  body.RecordedAt,
+		Coordinates: coordinates,
+		RecordedAt:  *body.RecordedAt,
 	})
 }
 
@@ -361,7 +395,6 @@ func (h *Handlers) GetPositions(
 	r *http.Request,
 	tripID api.TripId,
 ) {
-
 	positions, err := h.getUseCase.GetPositions(r.Context(), tripID)
 	if err != nil {
 		h.writeError(w, r, err)

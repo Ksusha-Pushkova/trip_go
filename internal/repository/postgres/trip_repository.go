@@ -389,10 +389,13 @@ func (r *tripRepository) SavePosition(
 	}
 
 	updateQuery := `
-        UPDATE trips
-        SET last_position_at = GREATEST(COALESCE(last_position_at, started_at), $1)
-        WHERE id = $2 AND status = 'active'
-    `
+		UPDATE trips
+		SET last_position_at = CASE
+			WHEN last_position_at IS NULL THEN $1
+			ELSE GREATEST(last_position_at, $1)
+		END
+		WHERE id = $2 AND status = 'active'
+	`
 
 	tag, err := r.getExecutor(ctx).Exec(
 		queryCtx,

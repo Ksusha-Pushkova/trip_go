@@ -3,6 +3,7 @@ package telemetry
 
 import (
 	"context"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -13,11 +14,11 @@ import (
 
 // Metrics stores application metrics for HTTP requests and trips.
 type Metrics struct {
-	httpDuration   metric.Float64Histogram
-	activeRequests metric.Int64UpDownCounter
-	tripsCreated   metric.Int64Counter
-	tripsCompleted metric.Int64Counter
-	activeTrips    atomic.Int64
+	httpDuration          metric.Float64Histogram
+	activeRequests        metric.Int64UpDownCounter
+	tripsCreated          metric.Int64Counter
+	tripsCompleted        metric.Int64Counter
+	activeTrips           atomic.Int64
 	positionsSaved        metric.Int64Counter
 	staleChecks           metric.Int64Counter
 	positionQueueSize     metric.Int64ObservableGauge
@@ -25,6 +26,7 @@ type Metrics struct {
 	positionRequests      metric.Int64Counter
 	positionReqDuration   metric.Float64Histogram
 
+	queueSizeMu   sync.RWMutex
 	queueSizeFunc func() int64
 }
 
@@ -138,8 +140,12 @@ func NewMetrics() (*Metrics, error) {
 	_, err = meter.RegisterCallback(
 		func(_ context.Context, observer metric.Observer) error {
 			observer.ObserveInt64(activeTripsGauge, metrics.activeTrips.Load())
-			if metrics.queueSizeFunc != nil {
-				observer.ObserveInt64(positionQueueSize, metrics.queueSizeFunc())
+			metrics.queueSizeMu.RLock()
+			queueSizeFunc := metrics.queueSizeFunc
+			metrics.queueSizeMu.RUnlock()
+
+			if queueSizeFunc != nil {
+				observer.ObserveInt64(positionQueueSize, queueSizeFunc())
 			}
 			return nil
 		},
@@ -153,13 +159,19 @@ func NewMetrics() (*Metrics, error) {
 	return metrics, nil
 }
 
+// SetQueueSizeFunc sets the callback used to observe the current position queue size.
 func (m *Metrics) SetQueueSizeFunc(f func() int64) {
 	if m == nil {
 		return
 	}
+
+	m.queueSizeMu.Lock()
+	defer m.queueSizeMu.Unlock()
+
 	m.queueSizeFunc = f
 }
 
+// RequestStarted records the start of an HTTP request.
 func (m *Metrics) RequestStarted(ctx context.Context, method string, route string) {
 	if m == nil {
 		return

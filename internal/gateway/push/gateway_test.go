@@ -11,6 +11,11 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/propagation"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+	"go.opentelemetry.io/otel/trace"
 )
 
 func TestSendPositionRequestSuccess(t *testing.T) {
@@ -61,7 +66,7 @@ func TestSendPositionRequestSuccess(t *testing.T) {
 }
 
 func TestSendPositionRequestHTTPError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
 	}))
 	defer server.Close()
@@ -85,7 +90,7 @@ func TestSendPositionRequestHTTPError(t *testing.T) {
 }
 
 func TestSendPositionRequestTransportError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
 	server.Close()
 
 	gateway := NewGateway(server.URL, time.Second)
@@ -106,7 +111,7 @@ func TestSendPositionRequestContextCancellation(t *testing.T) {
 	started := make(chan struct{})
 	release := make(chan struct{})
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
 		close(started)
 		<-release
 	}))
@@ -137,14 +142,14 @@ func TestSendPositionRequestContextCancellation(t *testing.T) {
 	close(release)
 }
 
-func TestGatewayClose(t *testing.T) {
+func TestGatewayClose(_ *testing.T) {
 	gateway := NewGateway("http://localhost", time.Second)
 
 	gateway.Close()
 }
 
 func TestSendPositionRequestErrorIsReturned(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	}))
 	defer server.Close()
@@ -166,7 +171,7 @@ func TestSendPositionRequestErrorIsReturned(t *testing.T) {
 func TestSendPositionRequestTimeout(t *testing.T) {
 	release := make(chan struct{})
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
 		case <-release:
@@ -192,4 +197,98 @@ func TestSendPositionRequestTimeout(t *testing.T) {
 		!errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("expected timeout error, got: %v", err)
 	}
+}
+
+func TestSendPositionRequestPropagatesTraceContext(t *testing.T) {
+	recorder := tracetest.NewSpanRecorder()
+	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(recorder),
+	)
+
+	otel.SetTracerProvider(tp)
+	otel.SetTextMapPropagator(propagation.TraceContext{})
+
+	defer func() {
+		_ = tp.Shutdown(context.Background())
+		otel.SetTracerProvider(sdktrace.NewTracerProvider())
+		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
+			propagation.TraceContext{},
+			propagation.Baggage{},
+		))
+	}()
+
+	tracer := tp.Tracer("test")
+	parentCtx, parentSpan := tracer.Start(context.Background(), "positions.process_task")
+	defer parentSpan.End()
+
+	parentSpanContext := parentSpan.SpanContext()
+
+	traceparent := make(chan string, 1)
+
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		traceparent <- r.Header.Get("traceparent")
+		w.WriteHeader(http.StatusAccepted)
+	}))
+	defer server.Close()
+
+	gateway := NewGateway(server.URL, time.Second)
+	defer gateway.Close()
+
+	err := gateway.SendPositionRequest(parentCtx, uuid.New(), uuid.New())
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	header := <-traceparent
+	if header == "" {
+		t.Fatal("traceparent header was not propagated")
+	}
+
+	propagatedContext := propagation.TraceContext{}.Extract(
+		context.Background(),
+		headerCarrier{"traceparent": header},
+	)
+
+	propagatedSpanContext := trace.SpanContextFromContext(propagatedContext)
+
+	if !propagatedSpanContext.IsValid() {
+		t.Fatal("propagated span context is invalid")
+	}
+
+	if propagatedSpanContext.TraceID() != parentSpanContext.TraceID() {
+		t.Fatal("HTTP request has a different trace ID")
+	}
+
+	if propagatedSpanContext.SpanID() == parentSpanContext.SpanID() {
+		t.Fatal("HTTP request did not create its own client span")
+	}
+
+	spans := recorder.Ended()
+	if len(spans) != 1 {
+		t.Fatalf("expected 1 ended HTTP client span, got %d", len(spans))
+	}
+
+	httpSpan := spans[0]
+
+	if httpSpan.SpanContext().TraceID() != parentSpanContext.TraceID() {
+		t.Fatal("HTTP client span belongs to a different trace")
+	}
+
+	if httpSpan.Parent().SpanID() != parentSpanContext.SpanID() {
+		t.Fatal("HTTP client span has an unexpected parent")
+	}
+}
+
+type headerCarrier map[string]string
+
+func (h headerCarrier) Get(key string) string {
+	return h[key]
+}
+
+func (h headerCarrier) Set(key, value string) {
+	h[key] = value
+}
+
+func (h headerCarrier) Keys() []string {
+	return []string{"traceparent"}
 }

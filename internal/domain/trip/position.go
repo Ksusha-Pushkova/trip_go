@@ -2,6 +2,7 @@ package trip
 
 import (
 	"time"
+
 	"github.com/google/uuid"
 )
 

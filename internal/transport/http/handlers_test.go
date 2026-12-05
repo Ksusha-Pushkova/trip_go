@@ -543,6 +543,130 @@ func TestSavePosition_Success(t *testing.T) {
 	}
 }
 
+func TestSavePosition_Validation(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
+	saveUC := &mockSavePositionUseCase{
+		positionID: 42,
+	}
+
+	h := NewHandlers(
+		logger,
+		NewMockcreateUseCase(ctrl),
+		NewMockgetUseCase(ctrl),
+		NewMockfinishUseCase(ctrl),
+		saveUC,
+		nil,
+		nil,
+		nil,
+		0,
+	)
+
+	validRecordedAt := time.Now().UTC().Truncate(time.Second).Format(time.RFC3339)
+
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{
+			name: "missing latitude",
+			body: `{
+				"coordinates": {"longitude": 37.61},
+				"recorded_at": "` + validRecordedAt + `"
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "missing longitude",
+			body: `{
+				"coordinates": {"latitude": 55.75},
+				"recorded_at": "` + validRecordedAt + `"
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "missing recorded_at",
+			body: `{
+				"coordinates": {"latitude": 55.75, "longitude": 37.61}
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "null latitude",
+			body: `{
+				"coordinates": {"latitude": null, "longitude": 37.61},
+				"recorded_at": "` + validRecordedAt + `"
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "null coordinates",
+			body: `{
+				"coordinates": null,
+				"recorded_at": "` + validRecordedAt + `"
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "null recorded_at",
+			body: `{
+				"coordinates": {"latitude": 55.75, "longitude": 37.61},
+				"recorded_at": null
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "unknown field",
+			body: `{
+				"coordinates": {"latitude": 55.75, "longitude": 37.61},
+				"recorded_at": "` + validRecordedAt + `",
+				"unknown": true
+			}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "multiple JSON objects",
+			body: `{
+				"coordinates": {"latitude": 55.75, "longitude": 37.61},
+				"recorded_at": "` + validRecordedAt + `"
+			} {}`,
+			wantStatus: http.StatusBadRequest,
+		},
+		{
+			name: "zero coordinates are valid",
+			body: `{
+				"coordinates": {"latitude": 0, "longitude": 0},
+				"recorded_at": "` + validRecordedAt + `"
+			}`,
+			wantStatus: http.StatusCreated,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(
+				http.MethodPost,
+				"/api/v1/trips/"+uuid.NewString()+"/positions",
+				strings.NewReader(tt.body),
+			)
+			rec := httptest.NewRecorder()
+
+			h.SavePosition(rec, req, uuid.New())
+
+			if rec.Code != tt.wantStatus {
+				t.Errorf(
+					"expected status %d, got %d: %s",
+					tt.wantStatus,
+					rec.Code,
+					rec.Body.String(),
+				)
+			}
+		})
+	}
+}
+
 func TestGetPositions_Success(t *testing.T) {
 	ctrl := gomock.NewController(t)
 

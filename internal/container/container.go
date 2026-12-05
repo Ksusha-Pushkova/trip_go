@@ -1,11 +1,11 @@
+// Package container wires application dependencies and manages their lifecycle.
 package container
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
-
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/Ksusha-Pushkova/trip_go/internal/gateway/push"
@@ -17,8 +17,10 @@ import (
 	getusecase "github.com/Ksusha-Pushkova/trip_go/internal/usecase/trip/get"
 	savepositionusecase "github.com/Ksusha-Pushkova/trip_go/internal/usecase/trip/saveposition"
 	"github.com/Ksusha-Pushkova/trip_go/internal/worker/positions"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+// Container holds application dependencies and manages their lifecycle.
 type Container struct {
 	pool         *pgxpool.Pool
 	server       *httptransport.Server
@@ -26,6 +28,7 @@ type Container struct {
 	pushGateway  push.Gateway
 }
 
+// New creates and initializes the application container.
 func New(
 	ctx context.Context,
 	cfg config.Config,
@@ -96,6 +99,7 @@ func New(
 	}, nil
 }
 
+// Run starts the background application components.
 func (c *Container) Run(ctx context.Context) error {
 	return c.server.Run(ctx)
 }
@@ -106,9 +110,11 @@ func (c *Container) ShutdownHTTP(ctx context.Context) error {
 }
 
 // Close останавливает фоновые задачи и освобождает ресурсы.
-func (c *Container) Close(ctx context.Context) {
+func (c *Container) Close(ctx context.Context) error {
+	var closeErr error
+
 	if c.positionPool != nil {
-		c.positionPool.Stop(ctx)
+		closeErr = errors.Join(closeErr, c.positionPool.Stop(ctx))
 	}
 
 	if c.pushGateway != nil {
@@ -118,4 +124,6 @@ func (c *Container) Close(ctx context.Context) {
 	if c.pool != nil {
 		c.pool.Close()
 	}
+
+	return closeErr
 }

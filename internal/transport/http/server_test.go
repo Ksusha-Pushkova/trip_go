@@ -24,7 +24,7 @@ func TestServerRunAndShutdown(t *testing.T) {
 		t.Fatalf("close listener: %v", err)
 	}
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
@@ -99,13 +99,17 @@ func TestServerRunReturnsErrorWhenAddressIsOccupied(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create listener: %v", err)
 	}
-	defer listener.Close()
+	defer func() {
+		if err := listener.Close(); err != nil {
+			t.Errorf("failed to close listener: %v", err)
+		}
+	}()
 
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 
 	server := NewServer(config.HTTPConfig{
 		Addr: listener.Addr().String(),
-	}, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}), logger)
+	}, http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}), logger)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()

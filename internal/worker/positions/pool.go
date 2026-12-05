@@ -1,8 +1,11 @@
+// Package positions implements background processing of trip positions.
 package positions
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -11,13 +14,16 @@ import (
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 )
 
+// StaleTripFinder finds trips whose positions need to be refreshed.
 type StaleTripFinder interface {
 	GetStaleTrips(ctx context.Context, staleAfter time.Duration) ([]uuid.UUID, error)
 	GetDriverID(ctx context.Context, tripID uuid.UUID) (uuid.UUID, error)
 }
 
+// PushGateway sends position updates to the push service.
 type PushGateway interface {
 	SendPositionRequest(ctx context.Context, recipientID, tripID uuid.UUID) error
 }
@@ -28,6 +34,7 @@ type positionTask struct {
 	cancel context.CancelFunc
 }
 
+// Pool manages workers that process trip position updates.
 type Pool struct {
 	finder  StaleTripFinder
 	gateway PushGateway
@@ -49,8 +56,10 @@ type Pool struct {
 	scannerWG     sync.WaitGroup
 	workersWG     sync.WaitGroup
 	stopOnce      sync.Once
+	stopDone      chan struct{}
 }
 
+// New creates a worker pool for processing trip positions.
 func New(
 	finder StaleTripFinder,
 	gateway PushGateway,
@@ -74,6 +83,7 @@ func New(
 		requestTimeout: requestTimeout,
 		queue:          make(chan *positionTask, queueSize),
 		inQueue:        make(map[uuid.UUID]*positionTask),
+		stopDone:       make(chan struct{}),
 	}
 
 	metrics.SetQueueSizeFunc(func() int64 {
@@ -100,7 +110,7 @@ func (p *Pool) Start(ctx context.Context) {
 }
 
 // Stop останавливает сканер, закрывает очередь и ждёт завершения воркеров.
-func (p *Pool) Stop(ctx context.Context) {
+func (p *Pool) Stop(ctx context.Context) error {
 	p.stopOnce.Do(func() {
 		p.logger.Info("stopping position pool")
 
@@ -108,44 +118,45 @@ func (p *Pool) Stop(ctx context.Context) {
 			p.scannerCancel()
 		}
 
-		scannerDone := make(chan struct{})
 		go func() {
 			p.scannerWG.Wait()
-			close(scannerDone)
+
+			close(p.queue)
+
+			workersDone := make(chan struct{})
+			go func() {
+				p.workersWG.Wait()
+				close(workersDone)
+			}()
+
+			select {
+			case <-workersDone:
+				p.logger.Info("position pool stopped")
+			case <-ctx.Done():
+				p.logger.Warn(
+					"position pool shutdown timed out, cancelling tasks",
+				)
+				p.cancelPendingTasks()
+
+				go func() {
+					<-workersDone
+					p.logger.Info("position pool stopped after cancellation")
+					close(p.stopDone)
+				}()
+				return
+			}
+
+			close(p.stopDone)
 		}()
-
-		timedOut := false
-
-		select {
-		case <-scannerDone:
-		case <-ctx.Done():
-			timedOut = true
-			p.logger.Warn("scanner shutdown timed out")
-		}
-
-		<-scannerDone
-		close(p.queue)
-
-		workersDone := make(chan struct{})
-		go func() {
-			p.workersWG.Wait()
-			close(workersDone)
-		}()
-
-		if timedOut {
-			p.cancelPendingTasks()
-		}
-
-		select {
-		case <-workersDone:
-			p.logger.Info("position pool stopped")
-		case <-ctx.Done():
-			p.logger.Warn("position pool shutdown timed out, cancelling tasks")
-			p.cancelPendingTasks()
-			<-workersDone
-			p.logger.Info("position pool stopped after cancellation")
-		}
 	})
+
+	select {
+	case <-p.stopDone:
+		return nil
+	case <-ctx.Done():
+		p.cancelPendingTasks()
+		return ctx.Err()
+	}
 }
 
 func (p *Pool) cancelPendingTasks() {
@@ -158,12 +169,37 @@ func (p *Pool) cancelPendingTasks() {
 	}
 }
 
+func (p *Pool) processTaskSafely(task *positionTask) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			p.logger.Error(
+				"panic while processing position task",
+				"trip_id", task.tripID,
+				"panic", recovered,
+				"stack", string(debug.Stack()),
+			)
+
+			p.metrics.PositionRequest(context.Background(), "error")
+		}
+
+		p.mu.Lock()
+		if p.inQueue[task.tripID] == task {
+			delete(p.inQueue, task.tripID)
+		}
+		p.mu.Unlock()
+
+		task.cancel()
+	}()
+
+	p.processTask(task)
+}
+
 func (p *Pool) worker(id int) {
 	defer p.workersWG.Done()
 	p.logger.Debug("worker started", "worker_id", id)
 
 	for task := range p.queue {
-		p.processTask(task)
+		p.processTaskSafely(task)
 	}
 
 	p.logger.Debug("worker stopped", "worker_id", id)
@@ -173,12 +209,57 @@ func (p *Pool) processTask(task *positionTask) {
 	tripID := task.tripID
 
 	tracer := otel.Tracer("trip-service/positions")
-	ctx, span := tracer.Start(task.ctx, "positions.process_task")
+
+	var links []trace.Link
+
+	scannerSpanContext := trace.SpanContextFromContext(task.ctx)
+	if scannerSpanContext.IsValid() {
+		links = append(links, trace.Link{
+			SpanContext: scannerSpanContext,
+		})
+	}
+
+	ctx, span := tracer.Start(
+		task.ctx,
+		"positions.process_task",
+		trace.WithNewRoot(),
+		trace.WithLinks(links...),
+	)
 	defer span.End()
 
 	span.SetAttributes(
 		attribute.String("trip.id", tripID.String()),
 	)
+
+	recordFailure := func(err error, duration time.Duration, hasDuration bool) {
+		if errors.Is(err, context.Canceled) {
+			p.metrics.PositionRequest(context.Background(), "cancelled")
+
+			if hasDuration {
+				p.metrics.RecordPositionRequestDuration(
+					context.Background(), duration, "cancelled",
+				)
+			}
+			return
+		}
+
+		span.RecordError(err)
+		span.SetStatus(codes.Error, err.Error())
+
+		p.logger.Warn(
+			"failed to process position request",
+			"trip_id", tripID,
+			"error", err,
+		)
+
+		p.metrics.PositionRequest(context.Background(), "error")
+
+		if hasDuration {
+			p.metrics.RecordPositionRequestDuration(
+				context.Background(), duration, "error",
+			)
+		}
+	}
 
 	p.mu.Lock()
 	current, exists := p.inQueue[tripID]
@@ -203,7 +284,7 @@ func (p *Pool) processTask(task *positionTask) {
 	defer p.metrics.PositionWorkerStopped(ctx)
 
 	if ctx.Err() != nil {
-		p.metrics.PositionRequest(context.Background(), "cancelled")
+		recordFailure(ctx.Err(), 0, false)
 		return
 	}
 
@@ -213,22 +294,15 @@ func (p *Pool) processTask(task *positionTask) {
 	driverID, err := p.finder.GetDriverID(reqCtx, tripID)
 	if err != nil {
 		if reqCtx.Err() != nil {
-			p.metrics.PositionRequest(context.Background(), "cancelled")
+			recordFailure(reqCtx.Err(), 0, false)
 		} else {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-
-			p.logger.Warn("failed to get driver_id",
-				"trip_id", tripID,
-				"error", err,
-			)
-			p.metrics.PositionRequest(context.Background(), "error")
+			recordFailure(err, 0, false)
 		}
 		return
 	}
 
 	if reqCtx.Err() != nil {
-		p.metrics.PositionRequest(context.Background(), "cancelled")
+		recordFailure(reqCtx.Err(), 0, false)
 		return
 	}
 
@@ -238,22 +312,9 @@ func (p *Pool) processTask(task *positionTask) {
 
 	if err != nil {
 		if reqCtx.Err() != nil {
-			p.metrics.PositionRequest(context.Background(), "cancelled")
-			p.metrics.RecordPositionRequestDuration(
-				context.Background(), duration, "cancelled",
-			)
+			recordFailure(reqCtx.Err(), duration, true)
 		} else {
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-
-			p.logger.Warn("failed to request position",
-				"trip_id", tripID,
-				"error", err,
-			)
-			p.metrics.PositionRequest(context.Background(), "error")
-			p.metrics.RecordPositionRequestDuration(
-				context.Background(), duration, "error",
-			)
+			recordFailure(err, duration, true)
 		}
 		return
 	}
@@ -263,6 +324,7 @@ func (p *Pool) processTask(task *positionTask) {
 		context.Background(), duration, "success",
 	)
 }
+
 func (p *Pool) scanner(ctx context.Context) {
 	defer p.scannerWG.Done()
 
@@ -341,6 +403,7 @@ func (p *Pool) scanTick(ctx context.Context) {
 	}
 }
 
+// CancelInQueue cancels a queued position task for the specified trip.
 func (p *Pool) CancelInQueue(tripID uuid.UUID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

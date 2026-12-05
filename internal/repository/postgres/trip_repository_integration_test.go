@@ -306,3 +306,70 @@ func TestTripRepository_SavePositionRollbackWhenTripCompleted(t *testing.T) {
 		t.Fatalf("positions count = %d, want 0 after rollback", count)
 	}
 }
+
+func TestTripRepository_SavePositionUpdatesLastPositionAt(t *testing.T) {
+	pool := newIntegrationPool(t)
+	repo := NewTripRepository(pool, 5*time.Second)
+
+	trip := newTestTrip()
+	cleanupTestTrip(t, pool, trip.ID)
+
+	ctx := context.Background()
+
+	if err := repo.Create(ctx, trip); err != nil {
+		t.Fatalf("create trip: %v", err)
+	}
+
+	firstRecordedAt := trip.StartedAt.Add(-2 * time.Hour)
+
+	firstPosition := tripdomain.Position{
+		TripID:     trip.ID,
+		Latitude:   55.751244,
+		Longitude:  37.618423,
+		RecordedAt: firstRecordedAt,
+	}
+
+	if _, err := repo.SavePosition(ctx, firstPosition); err != nil {
+		t.Fatalf("save first position: %v", err)
+	}
+
+	assertLastPositionAt := func(want time.Time) {
+		t.Helper()
+
+		var got time.Time
+		err := pool.QueryRow(
+			ctx,
+			"SELECT last_position_at FROM trips WHERE id = $1",
+			trip.ID,
+		).Scan(&got)
+		if err != nil {
+			t.Fatalf("get last_position_at: %v", err)
+		}
+
+		if !got.Equal(want) {
+			t.Errorf("last_position_at = %v, want %v", got, want)
+		}
+	}
+
+	assertLastPositionAt(firstRecordedAt)
+
+	secondRecordedAt := firstRecordedAt.Add(time.Hour)
+
+	secondPosition := firstPosition
+	secondPosition.RecordedAt = secondRecordedAt
+
+	if _, err := repo.SavePosition(ctx, secondPosition); err != nil {
+		t.Fatalf("save second position: %v", err)
+	}
+
+	assertLastPositionAt(secondRecordedAt)
+
+	thirdPosition := firstPosition
+	thirdPosition.RecordedAt = firstRecordedAt.Add(30 * time.Minute)
+
+	if _, err := repo.SavePosition(ctx, thirdPosition); err != nil {
+		t.Fatalf("save third position: %v", err)
+	}
+
+	assertLastPositionAt(secondRecordedAt)
+}

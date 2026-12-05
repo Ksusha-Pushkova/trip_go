@@ -1,3 +1,4 @@
+// Package main starts the trip service application.
 package main
 
 import (
@@ -87,7 +88,9 @@ func run() error {
 		runErr = errors.Join(runErr, fmt.Errorf("shutdown HTTP server: %w", err))
 	}
 
-	app.Close(shutdownCtx)
+	if err := app.Close(shutdownCtx); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("close application: %w", err))
+	}
 
 	if err := telemetryProvider.Shutdown(shutdownCtx); err != nil {
 		runErr = errors.Join(runErr, fmt.Errorf("shutdown telemetry: %w", err))

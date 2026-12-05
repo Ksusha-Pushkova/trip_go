@@ -1,3 +1,4 @@
+// Package saveposition provides the use case for saving trip positions.
 package saveposition
 
 import (
@@ -17,15 +18,18 @@ type txManager interface {
 	Do(ctx context.Context, fn func(context.Context) error) error
 }
 
+// UseCase saves trip positions through the repository.
 type UseCase struct {
 	repo      tripRepository
 	txManager txManager
 }
 
+// New creates a use case for saving trip positions.
 func New(repo tripRepository, txManager txManager) *UseCase {
 	return &UseCase{repo: repo, txManager: txManager}
 }
 
+// Execute saves a trip position.
 func (u *UseCase) Execute(ctx context.Context, pos tripdomain.Position) (int64, error) {
 	var positionID int64
 
@@ -46,7 +50,6 @@ func (u *UseCase) Execute(ctx context.Context, pos tripdomain.Position) (int64, 
 
 		return nil
 	})
-
 	if err != nil {
 		return 0, err
 	}

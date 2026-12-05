@@ -8,10 +8,11 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"time"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
 )
 
 // Gateway is an interface for sending push notifications.
@@ -31,7 +32,8 @@ type httpGateway struct {
 func NewGateway(baseURL string, timeout time.Duration) Gateway {
 	return &httpGateway{
 		client: &http.Client{
-			Timeout: timeout,
+			Timeout:   timeout,
+			Transport: otelhttp.NewTransport(http.DefaultTransport),
 		},
 		baseURL: baseURL,
 	}

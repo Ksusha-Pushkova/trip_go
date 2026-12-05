@@ -22,6 +22,7 @@ func (u *UseCase) Execute(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, 
 	return u.repo.GetByID(ctx, id)
 }
 
+// GetPositions returns the recorded positions for a trip.
 func (u *UseCase) GetPositions(ctx context.Context, tripID uuid.UUID) ([]tripdomain.Position, error) {
 	_, err := u.repo.GetByID(ctx, tripID)
 	if err != nil {
