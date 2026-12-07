@@ -11,6 +11,7 @@ import (
 	"github.com/Ksusha-Pushkova/trip_go/internal/gateway/push"
 	"github.com/Ksusha-Pushkova/trip_go/internal/repository/postgres"
 	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
+	grpctransport "github.com/Ksusha-Pushkova/trip_go/internal/transport/grpc"
 	httptransport "github.com/Ksusha-Pushkova/trip_go/internal/transport/http"
 	createusecase "github.com/Ksusha-Pushkova/trip_go/internal/usecase/trip/create"
 	finishusecase "github.com/Ksusha-Pushkova/trip_go/internal/usecase/trip/finish"
@@ -26,6 +27,7 @@ type Container struct {
 	server       *httptransport.Server
 	positionPool *positions.Pool
 	pushGateway  push.Gateway
+	grpcServer   *grpctransport.Server
 }
 
 // New creates and initializes the application container.
@@ -90,23 +92,57 @@ func New(
 
 	router := httptransport.NewRouter(handlers, appLogger, metrics)
 	server := httptransport.NewServer(cfg.HTTP, router, appLogger)
+	grpcHandlers := grpctransport.NewHandlers(
+		createUC,
+		getUC,
+		finishUC,
+		savePositionUC,
+	)
+
+	grpcServer := grpctransport.NewServer(
+		cfg.GRPC,
+		grpcHandlers,
+		appLogger,
+		metrics,
+	)
 
 	return &Container{
 		pool:         pool,
 		server:       server,
 		positionPool: positionPool,
 		pushGateway:  pushGateway,
+		grpcServer:   grpcServer,
 	}, nil
 }
 
 // Run starts the background application components.
 func (c *Container) Run(ctx context.Context) error {
-	return c.server.Run(ctx)
+	errCh := make(chan error, 2)
+
+	go func() {
+		errCh <- c.server.Run(ctx)
+	}()
+
+	go func() {
+		errCh <- c.grpcServer.Run()
+	}()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-ctx.Done():
+		return nil
+	}
 }
 
 // ShutdownHTTP останавливает HTTP-сервер в рамках общего контекста завершения.
 func (c *Container) ShutdownHTTP(ctx context.Context) error {
 	return c.server.Shutdown(ctx)
+}
+
+// ShutdownGRPC останавливает gRPC-сервер в рамках общего контекста завершения.
+func (c *Container) ShutdownGRPC(ctx context.Context) error {
+	return c.grpcServer.Shutdown(ctx)
 }
 
 // Close останавливает фоновые задачи и освобождает ресурсы.

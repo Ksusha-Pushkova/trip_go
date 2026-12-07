@@ -52,7 +52,7 @@ func New(ctx context.Context, endpoint, serviceName, protocol string) (*Provider
 	if p == "http/protobuf" || p == "http" {
 		traceExporter, err = otlptracehttp.New(
 			ctx,
-			otlptracehttp.WithEndpoint(endpoint),
+			otlptracehttp.WithEndpointURL(strings.TrimRight(endpoint, "/")+"/v1/traces"),
 			otlptracehttp.WithInsecure(),
 		)
 		if err != nil {
@@ -61,7 +61,7 @@ func New(ctx context.Context, endpoint, serviceName, protocol string) (*Provider
 
 		metricExporter, err = otlpmetrichttp.New(
 			ctx,
-			otlpmetrichttp.WithEndpoint(endpoint),
+			otlpmetrichttp.WithEndpointURL(strings.TrimRight(endpoint, "/")+"/v1/metrics"),
 			otlpmetrichttp.WithInsecure(),
 		)
 		if err != nil {

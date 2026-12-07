@@ -88,6 +88,10 @@ func run() error {
 		runErr = errors.Join(runErr, fmt.Errorf("shutdown HTTP server: %w", err))
 	}
 
+	if err := app.ShutdownGRPC(shutdownCtx); err != nil {
+		runErr = errors.Join(runErr, fmt.Errorf("shutdown gRPC server: %w", err))
+	}
+
 	if err := app.Close(shutdownCtx); err != nil {
 		runErr = errors.Join(runErr, fmt.Errorf("close application: %w", err))
 	}

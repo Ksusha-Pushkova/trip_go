@@ -11,6 +11,7 @@ import (
 // Config contains the complete application configuration.
 type Config struct {
 	HTTP            HTTPConfig
+	GRPC            GRPCConfig
 	Database        DatabaseConfig
 	LogLevel        string
 	ShutdownTimeout time.Duration
@@ -44,6 +45,10 @@ type DatabaseConfig struct {
 	MaxConnIdleTime time.Duration
 	ConnectTimeout  time.Duration
 	QueryTimeout    time.Duration
+}
+
+type GRPCConfig struct {
+	Addr string
 }
 
 // Load reads application configuration from environment variables and validates it.
@@ -160,6 +165,9 @@ func Load() (Config, error) {
 			ReadHeaderTimeout: readHeaderTimeout,
 			WriteTimeout:      writeTimeout,
 			IdleTimeout:       idleTimeout,
+		},
+		GRPC: GRPCConfig{
+			Addr: getStringEnv("GRPC_ADDR", ":9090"),
 		},
 		Database: DatabaseConfig{
 			URL:             dbURL,

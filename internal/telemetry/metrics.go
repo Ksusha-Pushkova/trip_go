@@ -15,6 +15,9 @@ import (
 // Metrics stores application metrics for HTTP requests and trips.
 type Metrics struct {
 	httpDuration          metric.Float64Histogram
+	grpcDuration          metric.Float64Histogram
+	grpcActiveRequests    metric.Int64UpDownCounter
+	grpcRequests          metric.Int64Counter
 	activeRequests        metric.Int64UpDownCounter
 	tripsCreated          metric.Int64Counter
 	tripsCompleted        metric.Int64Counter
@@ -46,6 +49,31 @@ func NewMetrics() (*Metrics, error) {
 	activeRequests, err := meter.Int64UpDownCounter(
 		"http.server.active_requests",
 		metric.WithDescription("Number of active HTTP requests"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	grpcDuration, err := meter.Float64Histogram(
+		"grpc.server.request.duration",
+		metric.WithUnit("s"),
+		metric.WithDescription("Duration of gRPC server requests"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	grpcActiveRequests, err := meter.Int64UpDownCounter(
+		"grpc.server.active_requests",
+		metric.WithDescription("Number of active gRPC requests"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	grpcRequests, err := meter.Int64Counter(
+		"grpc.server.requests",
+		metric.WithDescription("Number of completed gRPC requests"),
 	)
 	if err != nil {
 		return nil, err
@@ -118,6 +146,9 @@ func NewMetrics() (*Metrics, error) {
 
 	metrics := &Metrics{
 		httpDuration:          httpDuration,
+		grpcDuration:          grpcDuration,
+		grpcActiveRequests:    grpcActiveRequests,
+		grpcRequests:          grpcRequests,
 		activeRequests:        activeRequests,
 		tripsCreated:          tripsCreated,
 		tripsCompleted:        tripsCompleted,
@@ -275,4 +306,38 @@ func (m *Metrics) RecordPositionRequestDuration(ctx context.Context, duration ti
 		return
 	}
 	m.positionReqDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(attribute.String("result", result)))
+}
+
+// GRPCRequestStarted records the start of a gRPC request.
+func (m *Metrics) GRPCRequestStarted(ctx context.Context, method string) {
+	if m == nil {
+		return
+	}
+
+	m.grpcActiveRequests.Add(
+		ctx,
+		1,
+		metric.WithAttributes(attribute.String("rpc.method", method)),
+	)
+}
+
+// GRPCRequestFinished records the completion of a gRPC request.
+func (m *Metrics) GRPCRequestFinished(
+	ctx context.Context,
+	method string,
+	code string,
+	duration time.Duration,
+) {
+	if m == nil {
+		return
+	}
+
+	attrs := metric.WithAttributes(
+		attribute.String("rpc.method", method),
+		attribute.String("rpc.grpc.status_code", code),
+	)
+
+	m.grpcActiveRequests.Add(ctx, -1, attrs)
+	m.grpcRequests.Add(ctx, 1, attrs)
+	m.grpcDuration.Record(ctx, duration.Seconds(), attrs)
 }
