@@ -3,61 +3,98 @@ package push
 import (
 	"context"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
-	"strings"
+	"net"
 	"testing"
 	"time"
 
+	pushv1 "github.com/Ksusha-Pushkova/trip_go/gen/push/v1"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+type testPushServer struct {
+	pushv1.UnimplementedPushServiceServer
+	send func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error)
+}
+
+func (s *testPushServer) SendPush(
+	ctx context.Context,
+	req *pushv1.SendPushRequest,
+) (*pushv1.SendPushResponse, error) {
+	return s.send(ctx, req)
+}
+
+func startTestGateway(
+	t *testing.T,
+	timeout time.Duration,
+	handler func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error),
+	serverOptions ...grpc.ServerOption,
+) Gateway {
+	t.Helper()
+
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	server := grpc.NewServer(serverOptions...)
+	pushv1.RegisterPushServiceServer(server, &testPushServer{
+		send: handler,
+	})
+
+	go func() {
+		_ = server.Serve(listener)
+	}()
+
+	t.Cleanup(server.Stop)
+
+	gateway, err := NewGateway(listener.Addr().String(), timeout, nil, nil)
+	if err != nil {
+		t.Fatalf("create gateway: %v", err)
+	}
+
+	t.Cleanup(gateway.Close)
+
+	return gateway
+}
 
 func TestSendPositionRequestSuccess(t *testing.T) {
 	recipientID := uuid.New()
 	tripID := uuid.New()
 
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			t.Errorf("expected POST, got %s", r.Method)
-		}
+	gateway := startTestGateway(
+		t,
+		time.Second,
+		func(_ context.Context, req *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
+			if req.GetRequestId() == "" {
+				t.Error("request_id is empty")
+			}
 
-		if r.URL.Path != "/api/v1/push" {
-			t.Errorf("unexpected path: %s", r.URL.Path)
-		}
+			if req.GetRecipientId() != recipientID.String() {
+				t.Errorf("unexpected recipient_id: %s", req.GetRecipientId())
+			}
 
-		if r.Header.Get("Content-Type") != "application/json" {
-			t.Errorf("unexpected Content-Type")
-		}
+			if req.GetKind() != pushv1.PushKind_PUSH_KIND_REQUEST_POSITION {
+				t.Errorf("unexpected push kind: %v", req.GetKind())
+			}
 
-		body, err := io.ReadAll(r.Body)
-		if err != nil {
-			t.Errorf("read request body: %v", err)
-		}
+			if req.GetData()["trip_id"] != tripID.String() {
+				t.Errorf("unexpected trip_id: %s", req.GetData()["trip_id"])
+			}
 
-		if !strings.Contains(string(body), recipientID.String()) {
-			t.Errorf("recipient_id is missing from request")
-		}
-
-		if !strings.Contains(string(body), tripID.String()) {
-			t.Errorf("trip_id is missing from request")
-		}
-
-		if !strings.Contains(string(body), "REQUEST_POSITION") {
-			t.Errorf("request kind is missing")
-		}
-
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer server.Close()
-
-	gateway := NewGateway(server.URL, time.Second)
-	defer gateway.Close()
+			return &pushv1.SendPushResponse{
+				MessageId: "message-123",
+			}, nil
+		},
+	)
 
 	err := gateway.SendPositionRequest(context.Background(), recipientID, tripID)
 	if err != nil {
@@ -65,60 +102,37 @@ func TestSendPositionRequestSuccess(t *testing.T) {
 	}
 }
 
-func TestSendPositionRequestHTTPError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "service unavailable", http.StatusServiceUnavailable)
-	}))
-	defer server.Close()
-
-	gateway := NewGateway(server.URL, time.Second)
-	defer gateway.Close()
-
-	err := gateway.SendPositionRequest(context.Background(), uuid.New(), uuid.New())
-
-	if err == nil {
-		t.Fatal("expected HTTP error")
-	}
-
-	if !strings.Contains(err.Error(), "503") {
-		t.Errorf("expected status 503 in error, got: %v", err)
-	}
-
-	if !strings.Contains(err.Error(), "service unavailable") {
-		t.Errorf("expected response body in error, got: %v", err)
-	}
-}
-
-func TestSendPositionRequestTransportError(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {}))
-	server.Close()
-
-	gateway := NewGateway(server.URL, time.Second)
-	defer gateway.Close()
+func TestSendPositionRequestGRPCError(t *testing.T) {
+	gateway := startTestGateway(
+		t,
+		time.Second,
+		func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
+			return nil, status.Error(codes.Unavailable, "service unavailable")
+		},
+	)
 
 	err := gateway.SendPositionRequest(context.Background(), uuid.New(), uuid.New())
-
 	if err == nil {
-		t.Fatal("expected transport error")
+		t.Fatal("expected gRPC error")
 	}
 
-	if !strings.Contains(err.Error(), "send push request") {
-		t.Errorf("unexpected error: %v", err)
+	if status.Code(errors.Unwrap(err)) != codes.Unavailable {
+		t.Fatalf("expected Unavailable status, got: %v", status.Code(errors.Unwrap(err)))
 	}
 }
 
 func TestSendPositionRequestContextCancellation(t *testing.T) {
 	started := make(chan struct{})
-	release := make(chan struct{})
 
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
-		close(started)
-		<-release
-	}))
-	defer server.Close()
-
-	gateway := NewGateway(server.URL, 5*time.Second)
-	defer gateway.Close()
+	gateway := startTestGateway(
+		t,
+		5*time.Second,
+		func(ctx context.Context, _ *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
+			close(started)
+			<-ctx.Done()
+			return nil, status.FromContextError(ctx.Err()).Err()
+		},
+	)
 
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -127,7 +141,13 @@ func TestSendPositionRequestContextCancellation(t *testing.T) {
 		done <- gateway.SendPositionRequest(ctx, uuid.New(), uuid.New())
 	}()
 
-	<-started
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		cancel()
+		t.Fatal("server did not receive request")
+	}
+
 	cancel()
 
 	select {
@@ -138,64 +158,34 @@ func TestSendPositionRequestContextCancellation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("request did not stop after context cancellation")
 	}
-
-	close(release)
 }
 
-func TestGatewayClose(_ *testing.T) {
-	gateway := NewGateway("http://localhost", time.Second)
+func TestGatewayClose(t *testing.T) {
+	gateway, err := NewGateway("127.0.0.1:9095", time.Second, nil, nil)
+	if err != nil {
+		t.Fatalf("create gateway: %v", err)
+	}
 
 	gateway.Close()
 }
 
-func TestSendPositionRequestErrorIsReturned(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-	}))
-	defer server.Close()
-
-	gateway := NewGateway(server.URL, time.Second)
-	defer gateway.Close()
-
-	err := gateway.SendPositionRequest(context.Background(), uuid.New(), uuid.New())
-
-	if err == nil {
-		t.Fatal("expected error")
-	}
-
-	if errors.Is(err, context.Canceled) {
-		t.Fatalf("unexpected context cancellation: %v", err)
-	}
-}
-
 func TestSendPositionRequestTimeout(t *testing.T) {
-	release := make(chan struct{})
-
-	server := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		select {
-		case <-r.Context().Done():
-		case <-release:
-		}
-	}))
-	defer server.Close()
-	defer close(release)
-
-	gateway := NewGateway(server.URL, 50*time.Millisecond)
-	defer gateway.Close()
-
-	err := gateway.SendPositionRequest(
-		context.Background(),
-		uuid.New(),
-		uuid.New(),
+	gateway := startTestGateway(
+		t,
+		50*time.Millisecond,
+		func(ctx context.Context, _ *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
+			<-ctx.Done()
+			return nil, status.FromContextError(ctx.Err()).Err()
+		},
 	)
 
+	err := gateway.SendPositionRequest(context.Background(), uuid.New(), uuid.New())
 	if err == nil {
 		t.Fatal("expected timeout error")
 	}
 
-	if !strings.Contains(err.Error(), "Client.Timeout") &&
-		!errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("expected timeout error, got: %v", err)
+	if status.Code(errors.Unwrap(err)) != codes.DeadlineExceeded {
+		t.Fatalf("expected DeadlineExceeded status, got: %v", status.Code(errors.Unwrap(err)))
 	}
 }
 
@@ -205,90 +195,79 @@ func TestSendPositionRequestPropagatesTraceContext(t *testing.T) {
 		sdktrace.WithSpanProcessor(recorder),
 	)
 
+	oldProvider := otel.GetTracerProvider()
+	oldPropagator := otel.GetTextMapPropagator()
+
 	otel.SetTracerProvider(tp)
 	otel.SetTextMapPropagator(propagation.TraceContext{})
 
-	defer func() {
+	t.Cleanup(func() {
+		otel.SetTracerProvider(oldProvider)
+		otel.SetTextMapPropagator(oldPropagator)
 		_ = tp.Shutdown(context.Background())
-		otel.SetTracerProvider(sdktrace.NewTracerProvider())
-		otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
-			propagation.TraceContext{},
-			propagation.Baggage{},
-		))
-	}()
+	})
+
+	serverTrace := make(chan trace.SpanContext, 1)
+
+	gateway := startTestGateway(
+		t,
+		time.Second,
+		func(ctx context.Context, _ *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
+			serverTrace <- trace.SpanContextFromContext(ctx)
+			return &pushv1.SendPushResponse{MessageId: "message-123"}, nil
+		},
+		grpc.StatsHandler(otelgrpc.NewServerHandler()),
+	)
 
 	tracer := tp.Tracer("test")
 	parentCtx, parentSpan := tracer.Start(context.Background(), "positions.process_task")
-	defer parentSpan.End()
-
 	parentSpanContext := parentSpan.SpanContext()
 
-	traceparent := make(chan string, 1)
-
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		traceparent <- r.Header.Get("traceparent")
-		w.WriteHeader(http.StatusAccepted)
-	}))
-	defer server.Close()
-
-	gateway := NewGateway(server.URL, time.Second)
-	defer gateway.Close()
-
 	err := gateway.SendPositionRequest(parentCtx, uuid.New(), uuid.New())
+	parentSpan.End()
+
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	header := <-traceparent
-	if header == "" {
-		t.Fatal("traceparent header was not propagated")
+	var propagated trace.SpanContext
+	select {
+	case propagated = <-serverTrace:
+	case <-time.After(2 * time.Second):
+		t.Fatal("server did not receive trace context")
 	}
 
-	propagatedContext := propagation.TraceContext{}.Extract(
-		context.Background(),
-		headerCarrier{"traceparent": header},
-	)
-
-	propagatedSpanContext := trace.SpanContextFromContext(propagatedContext)
-
-	if !propagatedSpanContext.IsValid() {
+	if !propagated.IsValid() {
 		t.Fatal("propagated span context is invalid")
 	}
 
-	if propagatedSpanContext.TraceID() != parentSpanContext.TraceID() {
-		t.Fatal("HTTP request has a different trace ID")
+	if propagated.TraceID() != parentSpanContext.TraceID() {
+		t.Fatal("gRPC request has a different trace ID")
 	}
 
-	if propagatedSpanContext.SpanID() == parentSpanContext.SpanID() {
-		t.Fatal("HTTP request did not create its own client span")
+	if propagated.SpanID() == parentSpanContext.SpanID() {
+		t.Fatal("gRPC request did not create its own client span")
 	}
 
-	spans := recorder.Ended()
-	if len(spans) != 1 {
-		t.Fatalf("expected 1 ended HTTP client span, got %d", len(spans))
+	var clientSpanFound bool
+
+	for _, span := range recorder.Ended() {
+		if span.SpanKind() != trace.SpanKindClient {
+			continue
+		}
+
+		clientSpanFound = true
+
+		if span.SpanContext().TraceID() != parentSpanContext.TraceID() {
+			t.Fatal("gRPC client span belongs to a different trace")
+		}
+
+		if span.Parent().SpanID() != parentSpanContext.SpanID() {
+			t.Fatal("gRPC client span has an unexpected parent")
+		}
 	}
 
-	httpSpan := spans[0]
-
-	if httpSpan.SpanContext().TraceID() != parentSpanContext.TraceID() {
-		t.Fatal("HTTP client span belongs to a different trace")
+	if !clientSpanFound {
+		t.Fatal("expected an ended gRPC client span")
 	}
-
-	if httpSpan.Parent().SpanID() != parentSpanContext.SpanID() {
-		t.Fatal("HTTP client span has an unexpected parent")
-	}
-}
-
-type headerCarrier map[string]string
-
-func (h headerCarrier) Get(key string) string {
-	return h[key]
-}
-
-func (h headerCarrier) Set(key, value string) {
-	h[key] = value
-}
-
-func (h headerCarrier) Keys() []string {
-	return []string{"traceparent"}
 }

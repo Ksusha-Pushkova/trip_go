@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Ksusha-Pushkova/trip_go/gen/trip/v1"
+	tripv1 "github.com/Ksusha-Pushkova/trip_go/gen/trip/v1"
 	tripdomain "github.com/Ksusha-Pushkova/trip_go/internal/domain/trip"
 	"github.com/google/uuid"
 	"google.golang.org/protobuf/types/known/timestamppb"

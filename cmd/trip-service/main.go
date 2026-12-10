@@ -1,4 +1,3 @@
-// Package main starts the trip service application.
 package main
 
 import (

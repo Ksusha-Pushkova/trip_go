@@ -24,3 +24,7 @@ type tripRepository interface {
 type txManager interface {
 	Do(ctx context.Context, fn func(context.Context) error) error
 }
+
+type tripCompletedPublisher interface {
+	PublishTripCompleted(ctx context.Context, trip *tripdomain.Trip) error
+}

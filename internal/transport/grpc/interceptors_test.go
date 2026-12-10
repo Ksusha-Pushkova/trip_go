@@ -65,7 +65,6 @@ func TestLoggingInterceptor(t *testing.T) {
 		&grpc.UnaryServerInfo{FullMethod: "/trip.v1.TripService/CreateTrip"},
 		handler,
 	)
-
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}

@@ -16,7 +16,7 @@ func TestUseCase_Execute_Success(t *testing.T) {
 	repo := NewMocktripRepository(ctrl)
 	tx := NewMocktxManager(ctrl)
 
-	uc := New(repo, tx)
+	uc := New(repo, tx, nil, nil)
 
 	ctx := context.Background()
 	tripID := uuid.New()
@@ -75,7 +75,7 @@ func TestUseCase_Execute_AlreadyCompleted(t *testing.T) {
 	repo := NewMocktripRepository(ctrl)
 	tx := NewMocktxManager(ctrl)
 
-	uc := New(repo, tx)
+	uc := New(repo, tx, nil, nil)
 
 	ctx := context.Background()
 	tripID := uuid.New()
@@ -112,7 +112,7 @@ func TestUseCase_Execute_NotFound(t *testing.T) {
 	repo := NewMocktripRepository(ctrl)
 	tx := NewMocktxManager(ctrl)
 
-	uc := New(repo, tx)
+	uc := New(repo, tx, nil, nil)
 
 	ctx := context.Background()
 	tripID := uuid.New()
@@ -144,7 +144,7 @@ func TestUseCase_Execute_FinishError(t *testing.T) {
 	repo := NewMocktripRepository(ctrl)
 	tx := NewMocktxManager(ctrl)
 
-	uc := New(repo, tx)
+	uc := New(repo, tx, nil, nil)
 
 	ctx := context.Background()
 	tripID := uuid.New()
@@ -186,7 +186,7 @@ func TestUseCase_Execute_RaceCondition(t *testing.T) {
 	repo := NewMocktripRepository(ctrl)
 	tx := NewMocktxManager(ctrl)
 
-	uc := New(repo, tx)
+	uc := New(repo, tx, nil, nil)
 
 	ctx := context.Background()
 	tripID := uuid.New()

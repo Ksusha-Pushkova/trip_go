@@ -1,89 +1,125 @@
-// Package push provides an HTTP client for the Push Service.
 package push
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"strings"
+	"log/slog"
 	"time"
 
+	pushv1 "github.com/Ksusha-Pushkova/trip_go/gen/push/v1"
+	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
 	"github.com/google/uuid"
-	"go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"
+	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 )
 
-// Gateway is an interface for sending push notifications.
 type Gateway interface {
-	// SendPositionRequest sends a request to the driver to provide current coordinates.
 	SendPositionRequest(ctx context.Context, recipientID, tripID uuid.UUID) error
 	Close()
 }
 
-// httpGateway implements Gateway using HTTP.
-type httpGateway struct {
-	client  *http.Client
-	baseURL string
+type grpcGateway struct {
+	conn    *grpc.ClientConn
+	client  pushv1.PushServiceClient
+	timeout time.Duration
+	logger  *slog.Logger
+	metrics *telemetry.Metrics
 }
 
-// NewGateway creates a new HTTP gateway for the Push Service.
-func NewGateway(baseURL string, timeout time.Duration) Gateway {
-	return &httpGateway{
-		client: &http.Client{
-			Timeout:   timeout,
-			Transport: otelhttp.NewTransport(http.DefaultTransport),
-		},
-		baseURL: baseURL,
+func NewGateway(
+	addr string,
+	timeout time.Duration,
+	logger *slog.Logger,
+	metrics *telemetry.Metrics,
+) (Gateway, error) {
+	conn, err := grpc.NewClient(
+		addr,
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithStatsHandler(otelgrpc.NewClientHandler()),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create push gRPC client: %w", err)
 	}
+
+	return &grpcGateway{
+		conn:    conn,
+		client:  pushv1.NewPushServiceClient(conn),
+		timeout: timeout,
+		logger:  logger,
+		metrics: metrics,
+	}, nil
 }
 
-// Request defines the JSON body for the Push Service request.
-type Request struct {
-	RequestID   string            `json:"request_id"`
-	RecipientID uuid.UUID         `json:"recipient_id"`
-	Kind        string            `json:"kind"`
-	Data        map[string]string `json:"data"`
-}
+func (g *grpcGateway) SendPositionRequest(
+	ctx context.Context,
+	recipientID, tripID uuid.UUID,
+) error {
+	ctx, cancel := context.WithTimeout(ctx, g.timeout)
+	defer cancel()
 
-// SendPositionRequest sends a request to the driver to provide current coordinates.
-func (g *httpGateway) SendPositionRequest(ctx context.Context, recipientID, tripID uuid.UUID) error {
-	reqBody := Request{
-		RequestID:   uuid.New().String(),
-		RecipientID: recipientID,
-		Kind:        "REQUEST_POSITION",
+	req := &pushv1.SendPushRequest{
+		RequestId:   uuid.NewString(),
+		RecipientId: recipientID.String(),
+		Kind:        pushv1.PushKind_PUSH_KIND_REQUEST_POSITION,
 		Data: map[string]string{
 			"trip_id": tripID.String(),
 		},
 	}
 
-	bodyBytes, err := json.Marshal(reqBody)
+	_, err := g.client.SendPush(ctx, req)
 	if err != nil {
-		return fmt.Errorf("marshal push request: %w", err)
-	}
+		code := status.Code(err)
 
-	url := strings.TrimRight(g.baseURL, "/") + "/api/v1/push"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(bodyBytes))
-	if err != nil {
-		return fmt.Errorf("create push request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
+		g.metrics.PushGRPCError(ctx, code.String())
 
-	resp, err := g.client.Do(req)
-	if err != nil {
+		if g.logger != nil {
+			switch code {
+			case codes.Unavailable:
+				g.logger.Warn(
+					"Push Service is unavailable",
+					"grpc_code", code.String(),
+					"recipient_id", recipientID,
+					"trip_id", tripID,
+					"error", err,
+				)
+			case codes.DeadlineExceeded:
+				g.logger.Warn(
+					"Push Service request deadline exceeded",
+					"grpc_code", code.String(),
+					"recipient_id", recipientID,
+					"trip_id", tripID,
+					"error", err,
+				)
+			case codes.ResourceExhausted:
+				g.logger.Warn(
+					"Push Service resource exhausted",
+					"grpc_code", code.String(),
+					"recipient_id", recipientID,
+					"trip_id", tripID,
+					"error", err,
+				)
+			default:
+				g.logger.Error(
+					"Push Service request failed",
+					"grpc_code", code.String(),
+					"recipient_id", recipientID,
+					"trip_id", tripID,
+					"error", err,
+				)
+			}
+		}
+
 		return fmt.Errorf("send push request: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusAccepted {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
-		return fmt.Errorf("push service returned status %d: %s", resp.StatusCode, string(body))
 	}
 
 	return nil
 }
 
-func (g *httpGateway) Close() {
-	g.client.CloseIdleConnections()
+func (g *grpcGateway) Close() {
+	if err := g.conn.Close(); err != nil && g.logger != nil {
+		g.logger.Warn("close Push Service gRPC connection", "error", err)
+	}
 }

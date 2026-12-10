@@ -6,7 +6,7 @@ import (
 	"log/slog"
 	"net"
 
-	"github.com/Ksusha-Pushkova/trip_go/gen/trip/v1"
+	tripv1 "github.com/Ksusha-Pushkova/trip_go/gen/trip/v1"
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
 	"google.golang.org/grpc"

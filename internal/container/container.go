@@ -1,4 +1,3 @@
-// Package container wires application dependencies and manages their lifecycle.
 package container
 
 import (
@@ -9,6 +8,7 @@ import (
 
 	"github.com/Ksusha-Pushkova/trip_go/internal/config"
 	"github.com/Ksusha-Pushkova/trip_go/internal/gateway/push"
+	kafkainfra "github.com/Ksusha-Pushkova/trip_go/internal/infra/kafka"
 	"github.com/Ksusha-Pushkova/trip_go/internal/repository/postgres"
 	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
 	grpctransport "github.com/Ksusha-Pushkova/trip_go/internal/transport/grpc"
@@ -21,16 +21,16 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Container holds application dependencies and manages their lifecycle.
 type Container struct {
-	pool         *pgxpool.Pool
-	server       *httptransport.Server
-	positionPool *positions.Pool
-	pushGateway  push.Gateway
-	grpcServer   *grpctransport.Server
+	pool            *pgxpool.Pool
+	server          *httptransport.Server
+	positionPool    *positions.Pool
+	pushGateway     push.Gateway
+	grpcServer      *grpctransport.Server
+	eventProducer   *kafkainfra.Producer
+	commandConsumer *kafkainfra.Consumer
 }
 
-// New creates and initializes the application container.
 func New(
 	ctx context.Context,
 	cfg config.Config,
@@ -50,6 +50,13 @@ func New(
 	txManager := postgres.NewTxManager(pool, cfg.Database.QueryTimeout)
 	tripRepo := postgres.NewTripRepository(pool, cfg.Database.QueryTimeout)
 
+	eventProducer := kafkainfra.NewProducer(
+		cfg.BrokerBrokers,
+		cfg.TripEventsTopic,
+		appLogger,
+		metrics,
+	)
+
 	activeTrips, err := tripRepo.CountActive(ctx)
 	if err != nil {
 		pool.Close()
@@ -58,11 +65,35 @@ func New(
 	metrics.SetActiveTrips(activeTrips)
 
 	createUC := createusecase.New(tripRepo, txManager, metrics)
+	commandConsumer := kafkainfra.NewConsumer(
+		cfg.BrokerBrokers,
+		cfg.TripCommandsTopic,
+		cfg.ConsumerGroup,
+		cfg.TripCommandsDLQTopic,
+		createUC,
+		appLogger,
+		metrics,
+		cfg.ShutdownTimeout,
+	)
 	getUC := getusecase.New(tripRepo)
-	finishUC := finishusecase.New(tripRepo, txManager, metrics)
+	finishUC := finishusecase.New(
+		tripRepo,
+		txManager,
+		metrics,
+		eventProducer,
+	)
 	savePositionUC := savepositionusecase.New(tripRepo, txManager)
 
-	pushGateway := push.NewGateway(cfg.PushHTTPURL, cfg.PushRequestTimeout)
+	pushGateway, err := push.NewGateway(
+		cfg.PushGRPCAddr,
+		cfg.PushRequestTimeout,
+		appLogger,
+		metrics,
+	)
+	if err != nil {
+		pool.Close()
+		return nil, fmt.Errorf("create push gateway: %w", err)
+	}
 
 	positionPool := positions.New(
 		tripRepo,
@@ -107,50 +138,103 @@ func New(
 	)
 
 	return &Container{
-		pool:         pool,
-		server:       server,
-		positionPool: positionPool,
-		pushGateway:  pushGateway,
-		grpcServer:   grpcServer,
+		pool:            pool,
+		server:          server,
+		positionPool:    positionPool,
+		pushGateway:     pushGateway,
+		grpcServer:      grpcServer,
+		eventProducer:   eventProducer,
+		commandConsumer: commandConsumer,
 	}, nil
 }
 
-// Run starts the background application components.
 func (c *Container) Run(ctx context.Context) error {
-	errCh := make(chan error, 2)
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	serverErr := make(chan error, 2)
+	consumerDone := make(chan error, 1)
 
 	go func() {
-		errCh <- c.server.Run(ctx)
+		serverErr <- c.server.Run(runCtx)
 	}()
 
 	go func() {
-		errCh <- c.grpcServer.Run()
+		serverErr <- c.grpcServer.Run()
+	}()
+
+	go func() {
+		consumerDone <- c.commandConsumer.Run(runCtx)
 	}()
 
 	select {
-	case err := <-errCh:
-		return err
+	case err := <-serverErr:
+		cancel()
+
+		consumerErr := <-consumerDone
+
+		if err != nil {
+			return errors.Join(
+				fmt.Errorf("server stopped: %w", err),
+				wrapConsumerError(consumerErr),
+			)
+		}
+
+		return wrapConsumerError(consumerErr)
+
+	case err := <-consumerDone:
+		if ctx.Err() != nil {
+			return nil
+		}
+
+		cancel()
+
+		if err != nil {
+			return fmt.Errorf("consumer stopped: %w", err)
+		}
+
+		return errors.New("consumer stopped unexpectedly")
+
 	case <-ctx.Done():
+		cancel()
+
+		if err := <-consumerDone; err != nil {
+			return fmt.Errorf("consumer shutdown: %w", err)
+		}
+
 		return nil
 	}
 }
 
-// ShutdownHTTP останавливает HTTP-сервер в рамках общего контекста завершения.
+func wrapConsumerError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("consumer shutdown: %w", err)
+}
+
 func (c *Container) ShutdownHTTP(ctx context.Context) error {
 	return c.server.Shutdown(ctx)
 }
 
-// ShutdownGRPC останавливает gRPC-сервер в рамках общего контекста завершения.
 func (c *Container) ShutdownGRPC(ctx context.Context) error {
 	return c.grpcServer.Shutdown(ctx)
 }
 
-// Close останавливает фоновые задачи и освобождает ресурсы.
 func (c *Container) Close(ctx context.Context) error {
 	var closeErr error
 
 	if c.positionPool != nil {
 		closeErr = errors.Join(closeErr, c.positionPool.Stop(ctx))
+	}
+
+	if c.commandConsumer != nil {
+		closeErr = errors.Join(closeErr, c.commandConsumer.Close())
+	}
+
+	if c.eventProducer != nil {
+		closeErr = errors.Join(closeErr, c.eventProducer.Close())
 	}
 
 	if c.pushGateway != nil {

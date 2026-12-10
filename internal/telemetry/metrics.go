@@ -1,8 +1,8 @@
-// Package telemetry provides application metrics and telemetry instrumentation.
 package telemetry
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -12,7 +12,6 @@ import (
 	"go.opentelemetry.io/otel/metric"
 )
 
-// Metrics stores application metrics for HTTP requests and trips.
 type Metrics struct {
 	httpDuration          metric.Float64Histogram
 	grpcDuration          metric.Float64Histogram
@@ -28,12 +27,15 @@ type Metrics struct {
 	positionWorkersActive metric.Int64UpDownCounter
 	positionRequests      metric.Int64Counter
 	positionReqDuration   metric.Float64Histogram
+	pushGRPCErrors        metric.Int64Counter
+	eventsPublished       metric.Int64Counter
+	publishDuration       metric.Float64Histogram
+	commandsConsumed      metric.Int64Counter
 
 	queueSizeMu   sync.RWMutex
 	queueSizeFunc func() int64
 }
 
-// NewMetrics creates and registers application metrics.
 func NewMetrics() (*Metrics, error) {
 	meter := otel.Meter("trip-service")
 
@@ -136,12 +138,45 @@ func NewMetrics() (*Metrics, error) {
 		return nil, err
 	}
 
+	pushGRPCErrors, err := meter.Int64Counter(
+		"tripgo.push.grpc.errors",
+		metric.WithDescription("Number of failed gRPC calls to Push Service"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	positionQueueSize, err := meter.Int64ObservableGauge(
 		"tripgo.position_requests.queue.size",
 		metric.WithDescription("Number of tasks in queue"),
 	)
 	if err != nil {
 		return nil, err
+	}
+
+	eventsPublished, err := meter.Int64Counter(
+		"tripgo.events.published",
+		metric.WithDescription("Number of published trip events"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create events published counter: %w", err)
+	}
+
+	commandsConsumed, err := meter.Int64Counter(
+		"tripgo.commands.consumed",
+		metric.WithDescription("Number of consumed trip commands"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create commands consumed counter: %w", err)
+	}
+
+	publishDuration, err := meter.Float64Histogram(
+		"messaging.publish.duration",
+		metric.WithUnit("s"),
+		metric.WithDescription("Kafka message publish duration"),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("create publish duration histogram: %w", err)
 	}
 
 	metrics := &Metrics{
@@ -158,6 +193,10 @@ func NewMetrics() (*Metrics, error) {
 		positionWorkersActive: positionWorkersActive,
 		positionRequests:      positionRequests,
 		positionReqDuration:   positionReqDuration,
+		pushGRPCErrors:        pushGRPCErrors,
+		eventsPublished:       eventsPublished,
+		publishDuration:       publishDuration,
+		commandsConsumed:      commandsConsumed,
 	}
 
 	activeTripsGauge, err := meter.Int64ObservableGauge(
@@ -190,7 +229,6 @@ func NewMetrics() (*Metrics, error) {
 	return metrics, nil
 }
 
-// SetQueueSizeFunc sets the callback used to observe the current position queue size.
 func (m *Metrics) SetQueueSizeFunc(f func() int64) {
 	if m == nil {
 		return
@@ -202,7 +240,6 @@ func (m *Metrics) SetQueueSizeFunc(f func() int64) {
 	m.queueSizeFunc = f
 }
 
-// RequestStarted records the start of an HTTP request.
 func (m *Metrics) RequestStarted(ctx context.Context, method string, route string) {
 	if m == nil {
 		return
@@ -214,7 +251,6 @@ func (m *Metrics) RequestStarted(ctx context.Context, method string, route strin
 	m.activeRequests.Add(ctx, 1, attributes)
 }
 
-// RequestFinished records the completion and duration of an HTTP request.
 func (m *Metrics) RequestFinished(
 	ctx context.Context,
 	method string,
@@ -234,7 +270,6 @@ func (m *Metrics) RequestFinished(
 	m.httpDuration.Record(ctx, duration.Seconds(), attributes)
 }
 
-// TripCreated records the creation of a trip.
 func (m *Metrics) TripCreated(ctx context.Context) {
 	if m == nil {
 		return
@@ -243,7 +278,6 @@ func (m *Metrics) TripCreated(ctx context.Context) {
 	m.activeTrips.Add(1)
 }
 
-// TripCompleted records the completion of a trip.
 func (m *Metrics) TripCompleted(ctx context.Context) {
 	if m == nil {
 		return
@@ -252,7 +286,6 @@ func (m *Metrics) TripCompleted(ctx context.Context) {
 	m.activeTrips.Add(-1)
 }
 
-// SetActiveTrips updates the current number of active trips.
 func (m *Metrics) SetActiveTrips(count int64) {
 	if m == nil {
 		return
@@ -260,7 +293,6 @@ func (m *Metrics) SetActiveTrips(count int64) {
 	m.activeTrips.Store(count)
 }
 
-// PositionSaved records the saving of a new position.
 func (m *Metrics) PositionSaved(ctx context.Context) {
 	if m == nil {
 		return
@@ -268,7 +300,6 @@ func (m *Metrics) PositionSaved(ctx context.Context) {
 	m.positionsSaved.Add(ctx, 1)
 }
 
-// StaleCheck records the result of checking a stale trip.
 func (m *Metrics) StaleCheck(ctx context.Context, result string) {
 	if m == nil {
 		return
@@ -276,7 +307,6 @@ func (m *Metrics) StaleCheck(ctx context.Context, result string) {
 	m.staleChecks.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
 }
 
-// PositionWorkerStarted increments active workers.
 func (m *Metrics) PositionWorkerStarted(ctx context.Context) {
 	if m == nil {
 		return
@@ -284,7 +314,6 @@ func (m *Metrics) PositionWorkerStarted(ctx context.Context) {
 	m.positionWorkersActive.Add(ctx, 1)
 }
 
-// PositionWorkerStopped decrements active workers.
 func (m *Metrics) PositionWorkerStopped(ctx context.Context) {
 	if m == nil {
 		return
@@ -292,7 +321,6 @@ func (m *Metrics) PositionWorkerStopped(ctx context.Context) {
 	m.positionWorkersActive.Add(ctx, -1)
 }
 
-// PositionRequest records the result of a position request.
 func (m *Metrics) PositionRequest(ctx context.Context, result string) {
 	if m == nil {
 		return
@@ -300,7 +328,6 @@ func (m *Metrics) PositionRequest(ctx context.Context, result string) {
 	m.positionRequests.Add(ctx, 1, metric.WithAttributes(attribute.String("result", result)))
 }
 
-// RecordPositionRequestDuration records the duration of a position request.
 func (m *Metrics) RecordPositionRequestDuration(ctx context.Context, duration time.Duration, result string) {
 	if m == nil {
 		return
@@ -308,7 +335,6 @@ func (m *Metrics) RecordPositionRequestDuration(ctx context.Context, duration ti
 	m.positionReqDuration.Record(ctx, duration.Seconds(), metric.WithAttributes(attribute.String("result", result)))
 }
 
-// GRPCRequestStarted records the start of a gRPC request.
 func (m *Metrics) GRPCRequestStarted(ctx context.Context, method string) {
 	if m == nil {
 		return
@@ -321,7 +347,6 @@ func (m *Metrics) GRPCRequestStarted(ctx context.Context, method string) {
 	)
 }
 
-// GRPCRequestFinished records the completion of a gRPC request.
 func (m *Metrics) GRPCRequestFinished(
 	ctx context.Context,
 	method string,
@@ -340,4 +365,55 @@ func (m *Metrics) GRPCRequestFinished(
 	m.grpcActiveRequests.Add(ctx, -1, attrs)
 	m.grpcRequests.Add(ctx, 1, attrs)
 	m.grpcDuration.Record(ctx, duration.Seconds(), attrs)
+}
+
+func (m *Metrics) PushGRPCError(ctx context.Context, code string) {
+	if m == nil {
+		return
+	}
+
+	m.pushGRPCErrors.Add(
+		ctx,
+		1,
+		metric.WithAttributes(attribute.String("rpc.grpc.status_code", code)),
+	)
+}
+
+func (m *Metrics) EventPublished(ctx context.Context, eventType, result string) {
+	if m == nil {
+		return
+	}
+
+	m.eventsPublished.Add(ctx, 1,
+		metric.WithAttributes(
+			attribute.String("event_type", eventType),
+			attribute.String("result", result),
+		),
+	)
+}
+
+func (m *Metrics) PublishDuration(ctx context.Context, destination string, duration time.Duration) {
+	if m == nil {
+		return
+	}
+
+	m.publishDuration.Record(ctx, duration.Seconds(),
+		metric.WithAttributes(
+			attribute.String("messaging.destination.name", destination),
+		),
+	)
+}
+
+func (m *Metrics) CommandConsumed(ctx context.Context, result string) {
+	if m == nil {
+		return
+	}
+
+	m.commandsConsumed.Add(
+		ctx,
+		1,
+		metric.WithAttributes(
+			attribute.String("result", result),
+		),
+	)
 }

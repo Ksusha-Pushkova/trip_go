@@ -1,4 +1,3 @@
-//go:generate go run go.uber.org/mock/mockgen -source=contract.go -destination=mock_test.go -package=create
 package create
 
 import (
@@ -17,6 +16,13 @@ type tripRepository interface {
 		to tripdomain.Status,
 		reason string,
 	) error
+	CreateProcessedCommand(
+		ctx context.Context,
+		commandID uuid.UUID,
+		tripID uuid.UUID,
+	) (bool, error)
+	LockCommand(ctx context.Context, commandID uuid.UUID) error
+	ProcessedCommandExists(ctx context.Context, commandID uuid.UUID) (bool, error)
 }
 
 type txManager interface {

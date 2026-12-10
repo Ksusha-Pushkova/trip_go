@@ -96,7 +96,6 @@ func tracingInterceptor() grpc.UnaryServerInterceptor {
 		)
 
 		resp, err := handler(ctx, req)
-
 		if err != nil {
 			span.RecordError(err)
 			span.SetStatus(otelcodes.Error, err.Error())

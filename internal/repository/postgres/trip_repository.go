@@ -14,7 +14,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// TripRepository defines operations for managing trips in PostgreSQL.
 type TripRepository interface {
 	Create(ctx context.Context, trip tripdomain.Trip) error
 	GetByID(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, error)
@@ -34,6 +33,13 @@ type TripRepository interface {
 		ctx context.Context,
 		staleAfter time.Duration,
 	) ([]uuid.UUID, error)
+	CreateProcessedCommand(
+		ctx context.Context,
+		commandID uuid.UUID,
+		tripID uuid.UUID,
+	) (bool, error)
+	LockCommand(ctx context.Context, commandID uuid.UUID) error
+	ProcessedCommandExists(ctx context.Context, commandID uuid.UUID) (bool, error)
 }
 
 type executor interface {
@@ -61,7 +67,6 @@ type tripRepository struct {
 	queryTimeout time.Duration
 }
 
-// NewTripRepository creates a new PostgreSQL trip repository.
 func NewTripRepository(
 	pool *pgxpool.Pool,
 	queryTimeout time.Duration,
@@ -314,8 +319,6 @@ func (r *tripRepository) AddStatusHistory(
 	return nil
 }
 
-// GetStaleTrips returns IDs of active trips that have not received
-// a position update for longer than staleAfter.
 func (r *tripRepository) GetStaleTrips(
 	ctx context.Context,
 	staleAfter time.Duration,
@@ -361,7 +364,6 @@ func (r *tripRepository) GetStaleTrips(
 	return ids, nil
 }
 
-// SavePosition вставляет координату и обновляет last_position_at в одной транзакции.
 func (r *tripRepository) SavePosition(
 	ctx context.Context,
 	pos tripdomain.Position,
@@ -475,4 +477,72 @@ func isDriverBusyViolation(err error) bool {
 
 	return pgErr.Code == "23505" &&
 		pgErr.ConstraintName == "trips_driver_active_uniq"
+}
+
+func (r *tripRepository) CreateProcessedCommand(
+	ctx context.Context,
+	commandID uuid.UUID,
+	tripID uuid.UUID,
+) (bool, error) {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	tag, err := r.getExecutor(ctx).Exec(
+		queryCtx,
+		`
+            INSERT INTO processed_commands (command_id, trip_id)
+            VALUES ($1, $2)
+            ON CONFLICT (command_id) DO NOTHING
+        `,
+		commandID,
+		tripID,
+	)
+	if err != nil {
+		return false, fmt.Errorf("register processed command: %w", err)
+	}
+
+	return tag.RowsAffected() == 1, nil
+}
+
+func (r *tripRepository) LockCommand(
+	ctx context.Context,
+	commandID uuid.UUID,
+) error {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	_, err := r.getExecutor(ctx).Exec(
+		queryCtx,
+		`SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`,
+		commandID.String(),
+	)
+	if err != nil {
+		return fmt.Errorf("lock command: %w", err)
+	}
+
+	return nil
+}
+
+func (r *tripRepository) ProcessedCommandExists(
+	ctx context.Context,
+	commandID uuid.UUID,
+) (bool, error) {
+	queryCtx, cancel := r.queryContext(ctx)
+	defer cancel()
+
+	var exists bool
+	err := r.getExecutor(ctx).QueryRow(
+		queryCtx,
+		`SELECT EXISTS (
+			SELECT 1
+			FROM processed_commands
+			WHERE command_id = $1
+		)`,
+		commandID,
+	).Scan(&exists)
+	if err != nil {
+		return false, fmt.Errorf("check processed command: %w", err)
+	}
+
+	return exists, nil
 }

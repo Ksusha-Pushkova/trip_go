@@ -1,14 +1,13 @@
-// Package config loads and validates application configuration from environment variables.
 package config
 
 import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 )
 
-// Config contains the complete application configuration.
 type Config struct {
 	HTTP            HTTPConfig
 	GRPC            GRPCConfig
@@ -18,16 +17,21 @@ type Config struct {
 	OTLPEndpoint    string
 	OTLPProtocol    string
 	ServiceName     string
+	BrokerBrokers   []string
+	TripEventsTopic string
 
 	PositionCheckInterval time.Duration
 	PositionStaleAfter    time.Duration
 	PositionWorkers       int32
 	PositionQueueSize     int32
-	PushHTTPURL           string
+	PushGRPCAddr          string
 	PushRequestTimeout    time.Duration
+
+	TripCommandsTopic    string
+	TripCommandsDLQTopic string
+	ConsumerGroup        string
 }
 
-// HTTPConfig contains HTTP server configuration and timeout settings.
 type HTTPConfig struct {
 	Addr              string
 	ReadTimeout       time.Duration
@@ -36,7 +40,6 @@ type HTTPConfig struct {
 	IdleTimeout       time.Duration
 }
 
-// DatabaseConfig contains PostgreSQL connection and pool settings.
 type DatabaseConfig struct {
 	URL             string
 	MaxConns        int32
@@ -51,7 +54,6 @@ type GRPCConfig struct {
 	Addr string
 }
 
-// Load reads application configuration from environment variables and validates it.
 func Load() (Config, error) {
 	dbURL, err := getRequiredEnv("DATABASE_URL")
 	if err != nil {
@@ -158,6 +160,22 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	brokerBrokers := strings.Split(
+		getStringEnv("BROKER_BROKERS", "localhost:19092"),
+		",",
+	)
+
+	for i := range brokerBrokers {
+		brokerBrokers[i] = strings.TrimSpace(brokerBrokers[i])
+		if brokerBrokers[i] == "" {
+			return Config{}, fmt.Errorf("BROKER_BROKERS contains an empty address")
+		}
+	}
+
+	tripEventsTopic := getStringEnv("TRIP_EVENTS_TOPIC", "trip.events.v1")
+	tripCommandsTopic := getStringEnv("TRIP_COMMANDS_TOPIC", "trip.commands.v1")
+	tripCommandsDLQTopic := getStringEnv("TRIP_COMMANDS_DLQ_TOPIC", "trip.commands.v1.dlq")
+	consumerGroup := getStringEnv("CONSUMER_GROUP", "trip-service")
 	return Config{
 		HTTP: HTTPConfig{
 			Addr:              getStringEnv("HTTP_ADDR", ":8080"),
@@ -188,8 +206,13 @@ func Load() (Config, error) {
 		PositionStaleAfter:    posStaleAfter,
 		PositionWorkers:       posWorkers,
 		PositionQueueSize:     posQueueSize,
-		PushHTTPURL:           getStringEnv("PUSH_HTTP_URL", "http://localhost:8090"),
+		PushGRPCAddr:          getStringEnv("PUSH_GRPC_ADDR", "localhost:9095"),
 		PushRequestTimeout:    pushTimeout,
+		BrokerBrokers:         brokerBrokers,
+		TripEventsTopic:       tripEventsTopic,
+		TripCommandsTopic:     tripCommandsTopic,
+		TripCommandsDLQTopic:  tripCommandsDLQTopic,
+		ConsumerGroup:         consumerGroup,
 	}, nil
 }
 

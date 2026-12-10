@@ -13,28 +13,27 @@ type tripMetrics interface {
 	TripCompleted(context.Context)
 }
 
-// UseCase handles the completion of trips.
 type UseCase struct {
 	repo      tripRepository
 	txManager txManager
 	metrics   tripMetrics
+	publisher tripCompletedPublisher
 }
 
-// New creates a new trip completion use case.
-func New(repo tripRepository, txManager txManager, metrics ...tripMetrics) *UseCase {
-	var m tripMetrics
-	if len(metrics) > 0 {
-		m = metrics[0]
-	}
-
+func New(
+	repo tripRepository,
+	txManager txManager,
+	metrics tripMetrics,
+	publisher tripCompletedPublisher,
+) *UseCase {
 	return &UseCase{
 		repo:      repo,
 		txManager: txManager,
-		metrics:   m,
+		metrics:   metrics,
+		publisher: publisher,
 	}
 }
 
-// Execute completes a trip and records its status history.
 func (u *UseCase) Execute(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, error) {
 	var result *tripdomain.Trip
 
@@ -84,8 +83,13 @@ func (u *UseCase) Execute(ctx context.Context, id uuid.UUID) (*tripdomain.Trip, 
 	if err != nil {
 		return nil, err
 	}
+
 	if u.metrics != nil {
 		u.metrics.TripCompleted(ctx)
+	}
+
+	if u.publisher != nil {
+		_ = u.publisher.PublishTripCompleted(ctx, result)
 	}
 
 	return result, nil

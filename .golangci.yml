@@ -57,9 +57,17 @@ linters:
         - default
         - prefix(github.com/Ksusha-Pushkova/trip_go)
 
+    revive:
+      rules:
+        - name: exported
+          disabled: true
+        - name: package-comments
+          disabled: true
+
 formatters:
   enable:
     - gofmt
     - goimports
     - gci
     - gofumpt
+    
