@@ -20,13 +20,14 @@ run: ## запускает сервис
 
 
 .PHONY: generate
-generate: ## генерирует код из OpenAPI
+generate: ## генерирует код из OpenAPI и моки
 	go tool oapi-codegen \
 		-generate types,chi-server \
 		-package api \
-		-include-operation-ids createTrip,getTrip,finishTrip,health,ready \
+		-include-operation-ids createTrip,getTrip,finishTrip,health,ready,createTripPosition,listTripPositions \
 		-o api/api.gen.go \
 		contracts/openapi/trip-service.openapi.yaml
+	go generate ./...
 
 
 .PHONY: migrate
@@ -48,7 +49,14 @@ migrate-status: ## показать статус миграций
 test: ## прогнать все тесты
 	go test -race ./...
 
-
 .PHONY: clean
 clean: ## удаляет собранные бинари
 	-rm -rf $(BIN_DIR)
+
+.PHONY: lint
+lint: ## запускает golangci-lint
+	golangci-lint run
+
+.PHONY: test-integration
+test-integration:
+	set -a && source .env && set +a && go test -count=1 -tags=integration -v ./internal/repository/postgres ./internal/infra/kafka
