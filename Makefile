@@ -48,9 +48,6 @@ migrate-status: ## показать статус миграций
 .PHONY: test
 test: ## прогнать все тесты
 	go test -race ./...
-test-integration:
-	set -a && source .env && set +a && go test -tags=integration ./internal/repository/postgres -v
-
 
 .PHONY: clean
 clean: ## удаляет собранные бинари
@@ -59,3 +56,7 @@ clean: ## удаляет собранные бинари
 .PHONY: lint
 lint: ## запускает golangci-lint
 	golangci-lint run
+
+.PHONY: test-integration
+test-integration:
+	set -a && source .env && set +a && go test -count=1 -tags=integration -v ./internal/repository/postgres ./internal/infra/kafka
