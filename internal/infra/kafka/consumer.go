@@ -108,11 +108,7 @@ func (c *Consumer) HandleMessage(
 		command.CommandID,
 	)
 	if err != nil {
-		if errors.Is(err, tripdomain.ErrDriverBusy) {
-			return c.moveToDLQ(ctx, message, err)
-		}
-
-		return fmt.Errorf("execute create trip command: %w", err)
+		return c.moveToDLQ(ctx, message, err)
 	}
 
 	if c.logger != nil {
@@ -206,7 +202,7 @@ func (c *Consumer) moveToDLQ(
 	}
 
 	if c.metrics != nil {
-		c.metrics.CommandConsumed(ctx, "error")
+		c.metrics.CommandConsumed(ctx, "dlq")
 	}
 
 	return nil

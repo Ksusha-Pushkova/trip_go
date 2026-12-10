@@ -160,22 +160,49 @@ func TestConsumerHandleMessageInvalidMessage(t *testing.T) {
 	}
 }
 
-func TestConsumerHandleMessageUseCaseError(t *testing.T) {
+func TestConsumerHandleMessageUseCaseErrorMovesToDLQ(t *testing.T) {
 	executor := &fakeTripCommandExecutor{
 		executeErr: errors.New("database unavailable"),
 	}
 	consumer, reader, writer := newTestConsumer(executor)
 
-	err := consumer.HandleMessage(context.Background(), validCommandMessage())
+	message := validCommandMessage()
 
-	if err == nil {
-		t.Fatal("expected an error")
+	err := consumer.HandleMessage(context.Background(), message)
+	if err != nil {
+		t.Fatalf("HandleMessage() error = %v", err)
 	}
-	if len(reader.committed) != 0 {
-		t.Fatalf("message must not be committed after processing error, got %d commits", len(reader.committed))
+
+	if !executor.called {
+		t.Fatal("expected command executor to be called")
 	}
-	if len(writer.messages) != 0 {
-		t.Fatalf("message must not be sent to DLQ after processing error, got %d DLQ messages", len(writer.messages))
+
+	if len(writer.messages) != 1 {
+		t.Fatalf("expected 1 DLQ message, got %d", len(writer.messages))
+	}
+
+	if string(writer.messages[0].Value) != string(message.Value) {
+		t.Fatal("DLQ message body differs from original message")
+	}
+
+	headers := make(map[string]string)
+	for _, header := range writer.messages[0].Headers {
+		headers[header.Key] = string(header.Value)
+	}
+
+	if headers["dlq.error"] != "database unavailable" {
+		t.Errorf(
+			"dlq.error = %q, want %q",
+			headers["dlq.error"],
+			"database unavailable",
+		)
+	}
+
+	if len(reader.committed) != 1 {
+		t.Fatalf(
+			"expected message to be committed after DLQ delivery, got %d commits",
+			len(reader.committed),
+		)
 	}
 }
 
