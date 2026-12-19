@@ -20,13 +20,25 @@ run: ## запускает сервис
 
 
 .PHONY: generate
-generate: ## генерирует код из OpenAPI
+generate: ## генерирует код из OpenAPI, protobuf и моки
 	go tool oapi-codegen \
 		-generate types,chi-server \
 		-package api \
-		-include-operation-ids createTrip,getTrip,finishTrip,health,ready \
+		-include-operation-ids createTrip,getTrip,finishTrip,health,ready,createTripPosition,listTripPositions \
 		-o api/api.gen.go \
 		contracts/openapi/trip-service.openapi.yaml
+
+	protoc -I contracts/proto \
+		--go_out=. \
+		--go_opt=module=github.com/Ksusha-Pushkova/trip_go \
+		--go_opt="Mpush/v1/push.proto=github.com/Ksusha-Pushkova/trip_go/gen/push/v1;pushv1" \
+		--go-grpc_out=. \
+		--go-grpc_opt=module=github.com/Ksusha-Pushkova/trip_go \
+		--go-grpc_opt="Mpush/v1/push.proto=github.com/Ksusha-Pushkova/trip_go/gen/push/v1;pushv1" \
+		trip/v1/trip_service.proto \
+		push/v1/push.proto
+
+	go generate ./...
 
 
 .PHONY: migrate
@@ -48,7 +60,14 @@ migrate-status: ## показать статус миграций
 test: ## прогнать все тесты
 	go test -race ./...
 
-
 .PHONY: clean
 clean: ## удаляет собранные бинари
 	-rm -rf $(BIN_DIR)
+
+.PHONY: lint
+lint: ## запускает golangci-lint
+	golangci-lint run
+
+.PHONY: test-integration
+test-integration:
+	set -a && source .env && set +a && go test -count=1 -tags=integration -v ./internal/repository/postgres ./internal/infra/kafka
