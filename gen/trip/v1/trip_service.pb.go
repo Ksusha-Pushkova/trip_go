@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        v3.21.12
-// source: contracts/proto/trip/v1/trip_service.proto
+// source: trip/v1/trip_service.proto
 
 package tripv1
 
@@ -55,11 +55,11 @@ func (x TripStatus) String() string {
 }
 
 func (TripStatus) Descriptor() protoreflect.EnumDescriptor {
-	return file_contracts_proto_trip_v1_trip_service_proto_enumTypes[0].Descriptor()
+	return file_trip_v1_trip_service_proto_enumTypes[0].Descriptor()
 }
 
 func (TripStatus) Type() protoreflect.EnumType {
-	return &file_contracts_proto_trip_v1_trip_service_proto_enumTypes[0]
+	return &file_trip_v1_trip_service_proto_enumTypes[0]
 }
 
 func (x TripStatus) Number() protoreflect.EnumNumber {
@@ -68,7 +68,7 @@ func (x TripStatus) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use TripStatus.Descriptor instead.
 func (TripStatus) EnumDescriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{0}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{0}
 }
 
 type Coordinates struct {
@@ -81,7 +81,7 @@ type Coordinates struct {
 
 func (x *Coordinates) Reset() {
 	*x = Coordinates{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[0]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -93,7 +93,7 @@ func (x *Coordinates) String() string {
 func (*Coordinates) ProtoMessage() {}
 
 func (x *Coordinates) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[0]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -106,7 +106,7 @@ func (x *Coordinates) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Coordinates.ProtoReflect.Descriptor instead.
 func (*Coordinates) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{0}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *Coordinates) GetLatitude() float64 {
@@ -141,7 +141,7 @@ type Trip struct {
 
 func (x *Trip) Reset() {
 	*x = Trip{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[1]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -153,7 +153,7 @@ func (x *Trip) String() string {
 func (*Trip) ProtoMessage() {}
 
 func (x *Trip) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[1]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -166,7 +166,7 @@ func (x *Trip) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Trip.ProtoReflect.Descriptor instead.
 func (*Trip) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{1}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *Trip) GetId() string {
@@ -251,7 +251,7 @@ type Position struct {
 
 func (x *Position) Reset() {
 	*x = Position{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[2]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[2]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -263,7 +263,7 @@ func (x *Position) String() string {
 func (*Position) ProtoMessage() {}
 
 func (x *Position) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[2]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[2]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -276,7 +276,7 @@ func (x *Position) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use Position.ProtoReflect.Descriptor instead.
 func (*Position) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{2}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{2}
 }
 
 func (x *Position) GetId() int64 {
@@ -320,7 +320,7 @@ type CreateTripRequest struct {
 
 func (x *CreateTripRequest) Reset() {
 	*x = CreateTripRequest{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[3]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -332,7 +332,7 @@ func (x *CreateTripRequest) String() string {
 func (*CreateTripRequest) ProtoMessage() {}
 
 func (x *CreateTripRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[3]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -345,7 +345,7 @@ func (x *CreateTripRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateTripRequest.ProtoReflect.Descriptor instead.
 func (*CreateTripRequest) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{3}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *CreateTripRequest) GetUserId() string {
@@ -392,7 +392,7 @@ type GetTripRequest struct {
 
 func (x *GetTripRequest) Reset() {
 	*x = GetTripRequest{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[4]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -404,7 +404,7 @@ func (x *GetTripRequest) String() string {
 func (*GetTripRequest) ProtoMessage() {}
 
 func (x *GetTripRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[4]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -417,7 +417,7 @@ func (x *GetTripRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTripRequest.ProtoReflect.Descriptor instead.
 func (*GetTripRequest) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{4}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *GetTripRequest) GetTripId() string {
@@ -436,7 +436,7 @@ type FinishTripRequest struct {
 
 func (x *FinishTripRequest) Reset() {
 	*x = FinishTripRequest{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[5]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -448,7 +448,7 @@ func (x *FinishTripRequest) String() string {
 func (*FinishTripRequest) ProtoMessage() {}
 
 func (x *FinishTripRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[5]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -461,7 +461,7 @@ func (x *FinishTripRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FinishTripRequest.ProtoReflect.Descriptor instead.
 func (*FinishTripRequest) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{5}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *FinishTripRequest) GetTripId() string {
@@ -482,7 +482,7 @@ type AddPositionRequest struct {
 
 func (x *AddPositionRequest) Reset() {
 	*x = AddPositionRequest{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[6]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -494,7 +494,7 @@ func (x *AddPositionRequest) String() string {
 func (*AddPositionRequest) ProtoMessage() {}
 
 func (x *AddPositionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[6]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -507,7 +507,7 @@ func (x *AddPositionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AddPositionRequest.ProtoReflect.Descriptor instead.
 func (*AddPositionRequest) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{6}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *AddPositionRequest) GetTripId() string {
@@ -543,7 +543,7 @@ type ListPositionsRequest struct {
 
 func (x *ListPositionsRequest) Reset() {
 	*x = ListPositionsRequest{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[7]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -555,7 +555,7 @@ func (x *ListPositionsRequest) String() string {
 func (*ListPositionsRequest) ProtoMessage() {}
 
 func (x *ListPositionsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[7]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -568,7 +568,7 @@ func (x *ListPositionsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPositionsRequest.ProtoReflect.Descriptor instead.
 func (*ListPositionsRequest) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{7}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *ListPositionsRequest) GetTripId() string {
@@ -608,7 +608,7 @@ type ListPositionsResponse struct {
 
 func (x *ListPositionsResponse) Reset() {
 	*x = ListPositionsResponse{}
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[8]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -620,7 +620,7 @@ func (x *ListPositionsResponse) String() string {
 func (*ListPositionsResponse) ProtoMessage() {}
 
 func (x *ListPositionsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_trip_v1_trip_service_proto_msgTypes[8]
+	mi := &file_trip_v1_trip_service_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -633,7 +633,7 @@ func (x *ListPositionsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListPositionsResponse.ProtoReflect.Descriptor instead.
 func (*ListPositionsResponse) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP(), []int{8}
+	return file_trip_v1_trip_service_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *ListPositionsResponse) GetPositions() []*Position {
@@ -643,11 +643,11 @@ func (x *ListPositionsResponse) GetPositions() []*Position {
 	return nil
 }
 
-var File_contracts_proto_trip_v1_trip_service_proto protoreflect.FileDescriptor
+var File_trip_v1_trip_service_proto protoreflect.FileDescriptor
 
-const file_contracts_proto_trip_v1_trip_service_proto_rawDesc = "" +
+const file_trip_v1_trip_service_proto_rawDesc = "" +
 	"\n" +
-	"*contracts/proto/trip/v1/trip_service.proto\x12\x0etripgo.trip.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"G\n" +
+	"\x1atrip/v1/trip_service.proto\x12\x0etripgo.trip.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"G\n" +
 	"\vCoordinates\x12\x1a\n" +
 	"\blatitude\x18\x01 \x01(\x01R\blatitude\x12\x1c\n" +
 	"\tlongitude\x18\x02 \x01(\x01R\tlongitude\"\xcc\x03\n" +
@@ -710,20 +710,20 @@ const file_contracts_proto_trip_v1_trip_service_proto_rawDesc = "" +
 	"\rListPositions\x12$.tripgo.trip.v1.ListPositionsRequest\x1a%.tripgo.trip.v1.ListPositionsResponseB7Z5github.com/Ksusha-Pushkova/trip_go/gen/trip/v1;tripv1b\x06proto3"
 
 var (
-	file_contracts_proto_trip_v1_trip_service_proto_rawDescOnce sync.Once
-	file_contracts_proto_trip_v1_trip_service_proto_rawDescData []byte
+	file_trip_v1_trip_service_proto_rawDescOnce sync.Once
+	file_trip_v1_trip_service_proto_rawDescData []byte
 )
 
-func file_contracts_proto_trip_v1_trip_service_proto_rawDescGZIP() []byte {
-	file_contracts_proto_trip_v1_trip_service_proto_rawDescOnce.Do(func() {
-		file_contracts_proto_trip_v1_trip_service_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_contracts_proto_trip_v1_trip_service_proto_rawDesc), len(file_contracts_proto_trip_v1_trip_service_proto_rawDesc)))
+func file_trip_v1_trip_service_proto_rawDescGZIP() []byte {
+	file_trip_v1_trip_service_proto_rawDescOnce.Do(func() {
+		file_trip_v1_trip_service_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_trip_v1_trip_service_proto_rawDesc), len(file_trip_v1_trip_service_proto_rawDesc)))
 	})
-	return file_contracts_proto_trip_v1_trip_service_proto_rawDescData
+	return file_trip_v1_trip_service_proto_rawDescData
 }
 
-var file_contracts_proto_trip_v1_trip_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_contracts_proto_trip_v1_trip_service_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
-var file_contracts_proto_trip_v1_trip_service_proto_goTypes = []any{
+var file_trip_v1_trip_service_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_trip_v1_trip_service_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_trip_v1_trip_service_proto_goTypes = []any{
 	(TripStatus)(0),               // 0: tripgo.trip.v1.TripStatus
 	(*Coordinates)(nil),           // 1: tripgo.trip.v1.Coordinates
 	(*Trip)(nil),                  // 2: tripgo.trip.v1.Trip
@@ -736,7 +736,7 @@ var file_contracts_proto_trip_v1_trip_service_proto_goTypes = []any{
 	(*ListPositionsResponse)(nil), // 9: tripgo.trip.v1.ListPositionsResponse
 	(*timestamppb.Timestamp)(nil), // 10: google.protobuf.Timestamp
 }
-var file_contracts_proto_trip_v1_trip_service_proto_depIdxs = []int32{
+var file_trip_v1_trip_service_proto_depIdxs = []int32{
 	1,  // 0: tripgo.trip.v1.Trip.start_point:type_name -> tripgo.trip.v1.Coordinates
 	1,  // 1: tripgo.trip.v1.Trip.end_point:type_name -> tripgo.trip.v1.Coordinates
 	0,  // 2: tripgo.trip.v1.Trip.status:type_name -> tripgo.trip.v1.TripStatus
@@ -769,27 +769,27 @@ var file_contracts_proto_trip_v1_trip_service_proto_depIdxs = []int32{
 	0,  // [0:15] is the sub-list for field type_name
 }
 
-func init() { file_contracts_proto_trip_v1_trip_service_proto_init() }
-func file_contracts_proto_trip_v1_trip_service_proto_init() {
-	if File_contracts_proto_trip_v1_trip_service_proto != nil {
+func init() { file_trip_v1_trip_service_proto_init() }
+func file_trip_v1_trip_service_proto_init() {
+	if File_trip_v1_trip_service_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_contracts_proto_trip_v1_trip_service_proto_rawDesc), len(file_contracts_proto_trip_v1_trip_service_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_trip_v1_trip_service_proto_rawDesc), len(file_trip_v1_trip_service_proto_rawDesc)),
 			NumEnums:      1,
 			NumMessages:   9,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_contracts_proto_trip_v1_trip_service_proto_goTypes,
-		DependencyIndexes: file_contracts_proto_trip_v1_trip_service_proto_depIdxs,
-		EnumInfos:         file_contracts_proto_trip_v1_trip_service_proto_enumTypes,
-		MessageInfos:      file_contracts_proto_trip_v1_trip_service_proto_msgTypes,
+		GoTypes:           file_trip_v1_trip_service_proto_goTypes,
+		DependencyIndexes: file_trip_v1_trip_service_proto_depIdxs,
+		EnumInfos:         file_trip_v1_trip_service_proto_enumTypes,
+		MessageInfos:      file_trip_v1_trip_service_proto_msgTypes,
 	}.Build()
-	File_contracts_proto_trip_v1_trip_service_proto = out.File
-	file_contracts_proto_trip_v1_trip_service_proto_goTypes = nil
-	file_contracts_proto_trip_v1_trip_service_proto_depIdxs = nil
+	File_trip_v1_trip_service_proto = out.File
+	file_trip_v1_trip_service_proto_goTypes = nil
+	file_trip_v1_trip_service_proto_depIdxs = nil
 }

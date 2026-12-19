@@ -229,3 +229,79 @@ func TestUseCase_Execute_RaceCondition(t *testing.T) {
 		t.Errorf("expected ErrTripCompleted, got %v", err)
 	}
 }
+
+type failingPublisher struct {
+	called bool
+	err    error
+}
+
+func (p *failingPublisher) PublishTripCompleted(
+	_ context.Context,
+	_ *tripdomain.Trip,
+) error {
+	p.called = true
+	return p.err
+}
+
+func TestUseCase_Execute_PublishErrorDoesNotFail(t *testing.T) {
+	ctrl := gomock.NewController(t)
+
+	repo := NewMocktripRepository(ctrl)
+	tx := NewMocktxManager(ctrl)
+
+	publisher := &failingPublisher{
+		err: errors.New("kafka unavailable"),
+	}
+
+	uc := New(repo, tx, nil, publisher)
+
+	ctx := context.Background()
+	tripID := uuid.New()
+
+	activeTrip := &tripdomain.Trip{
+		ID:     tripID,
+		Status: tripdomain.StatusActive,
+	}
+
+	tx.EXPECT().
+		Do(gomock.Any(), gomock.Any()).
+		DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error {
+			return fn(ctx)
+		})
+
+	repo.EXPECT().
+		GetByID(ctx, tripID).
+		Return(activeTrip, nil)
+
+	repo.EXPECT().
+		Finish(ctx, tripID, gomock.Any()).
+		Return(true, nil)
+
+	repo.EXPECT().
+		AddStatusHistory(
+			ctx,
+			tripID,
+			tripdomain.StatusActive,
+			tripdomain.StatusCompleted,
+			"completed by driver",
+		).
+		Return(nil)
+
+	result, err := uc.Execute(ctx, tripID)
+
+	if err != nil {
+		t.Fatalf("expected success despite publish error, got %v", err)
+	}
+
+	if result == nil {
+		t.Fatal("expected completed trip, got nil")
+	}
+
+	if result.Status != tripdomain.StatusCompleted {
+		t.Errorf("expected completed status, got %s", result.Status)
+	}
+
+	if !publisher.called {
+		t.Error("expected publisher to be called")
+	}
+}

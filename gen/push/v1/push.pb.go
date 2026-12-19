@@ -2,7 +2,7 @@
 // versions:
 // 	protoc-gen-go v1.36.12
 // 	protoc        v3.21.12
-// source: contracts/proto/push/v1/push.proto
+// source: push/v1/push.proto
 
 package pushv1
 
@@ -58,11 +58,11 @@ func (x PushKind) String() string {
 }
 
 func (PushKind) Descriptor() protoreflect.EnumDescriptor {
-	return file_contracts_proto_push_v1_push_proto_enumTypes[0].Descriptor()
+	return file_push_v1_push_proto_enumTypes[0].Descriptor()
 }
 
 func (PushKind) Type() protoreflect.EnumType {
-	return &file_contracts_proto_push_v1_push_proto_enumTypes[0]
+	return &file_push_v1_push_proto_enumTypes[0]
 }
 
 func (x PushKind) Number() protoreflect.EnumNumber {
@@ -71,7 +71,7 @@ func (x PushKind) Number() protoreflect.EnumNumber {
 
 // Deprecated: Use PushKind.Descriptor instead.
 func (PushKind) EnumDescriptor() ([]byte, []int) {
-	return file_contracts_proto_push_v1_push_proto_rawDescGZIP(), []int{0}
+	return file_push_v1_push_proto_rawDescGZIP(), []int{0}
 }
 
 type SendPushRequest struct {
@@ -88,7 +88,7 @@ type SendPushRequest struct {
 
 func (x *SendPushRequest) Reset() {
 	*x = SendPushRequest{}
-	mi := &file_contracts_proto_push_v1_push_proto_msgTypes[0]
+	mi := &file_push_v1_push_proto_msgTypes[0]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -100,7 +100,7 @@ func (x *SendPushRequest) String() string {
 func (*SendPushRequest) ProtoMessage() {}
 
 func (x *SendPushRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_push_v1_push_proto_msgTypes[0]
+	mi := &file_push_v1_push_proto_msgTypes[0]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -113,7 +113,7 @@ func (x *SendPushRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPushRequest.ProtoReflect.Descriptor instead.
 func (*SendPushRequest) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_push_v1_push_proto_rawDescGZIP(), []int{0}
+	return file_push_v1_push_proto_rawDescGZIP(), []int{0}
 }
 
 func (x *SendPushRequest) GetRequestId() string {
@@ -168,7 +168,7 @@ type SendPushResponse struct {
 
 func (x *SendPushResponse) Reset() {
 	*x = SendPushResponse{}
-	mi := &file_contracts_proto_push_v1_push_proto_msgTypes[1]
+	mi := &file_push_v1_push_proto_msgTypes[1]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -180,7 +180,7 @@ func (x *SendPushResponse) String() string {
 func (*SendPushResponse) ProtoMessage() {}
 
 func (x *SendPushResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_contracts_proto_push_v1_push_proto_msgTypes[1]
+	mi := &file_push_v1_push_proto_msgTypes[1]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -193,7 +193,7 @@ func (x *SendPushResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use SendPushResponse.ProtoReflect.Descriptor instead.
 func (*SendPushResponse) Descriptor() ([]byte, []int) {
-	return file_contracts_proto_push_v1_push_proto_rawDescGZIP(), []int{1}
+	return file_push_v1_push_proto_rawDescGZIP(), []int{1}
 }
 
 func (x *SendPushResponse) GetMessageId() string {
@@ -210,11 +210,11 @@ func (x *SendPushResponse) GetAcceptedAt() *timestamppb.Timestamp {
 	return nil
 }
 
-var File_contracts_proto_push_v1_push_proto protoreflect.FileDescriptor
+var File_push_v1_push_proto protoreflect.FileDescriptor
 
-const file_contracts_proto_push_v1_push_proto_rawDesc = "" +
+const file_push_v1_push_proto_rawDesc = "" +
 	"\n" +
-	"\"contracts/proto/push/v1/push.proto\x12\x0etripgo.push.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa3\x02\n" +
+	"\x12push/v1/push.proto\x12\x0etripgo.push.v1\x1a\x1fgoogle/protobuf/timestamp.proto\"\xa3\x02\n" +
 	"\x0fSendPushRequest\x12\x1d\n" +
 	"\n" +
 	"request_id\x18\x01 \x01(\tR\trequestId\x12!\n" +
@@ -240,27 +240,27 @@ const file_contracts_proto_push_v1_push_proto_rawDesc = "" +
 	"\bSendPush\x12\x1f.tripgo.push.v1.SendPushRequest\x1a .tripgo.push.v1.SendPushResponseB>Z<github.com/course-go-autumn-2026/homework/gen/push/v1;pushv1b\x06proto3"
 
 var (
-	file_contracts_proto_push_v1_push_proto_rawDescOnce sync.Once
-	file_contracts_proto_push_v1_push_proto_rawDescData []byte
+	file_push_v1_push_proto_rawDescOnce sync.Once
+	file_push_v1_push_proto_rawDescData []byte
 )
 
-func file_contracts_proto_push_v1_push_proto_rawDescGZIP() []byte {
-	file_contracts_proto_push_v1_push_proto_rawDescOnce.Do(func() {
-		file_contracts_proto_push_v1_push_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_contracts_proto_push_v1_push_proto_rawDesc), len(file_contracts_proto_push_v1_push_proto_rawDesc)))
+func file_push_v1_push_proto_rawDescGZIP() []byte {
+	file_push_v1_push_proto_rawDescOnce.Do(func() {
+		file_push_v1_push_proto_rawDescData = protoimpl.X.CompressGZIP(unsafe.Slice(unsafe.StringData(file_push_v1_push_proto_rawDesc), len(file_push_v1_push_proto_rawDesc)))
 	})
-	return file_contracts_proto_push_v1_push_proto_rawDescData
+	return file_push_v1_push_proto_rawDescData
 }
 
-var file_contracts_proto_push_v1_push_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_contracts_proto_push_v1_push_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
-var file_contracts_proto_push_v1_push_proto_goTypes = []any{
+var file_push_v1_push_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
+var file_push_v1_push_proto_msgTypes = make([]protoimpl.MessageInfo, 3)
+var file_push_v1_push_proto_goTypes = []any{
 	(PushKind)(0),                 // 0: tripgo.push.v1.PushKind
 	(*SendPushRequest)(nil),       // 1: tripgo.push.v1.SendPushRequest
 	(*SendPushResponse)(nil),      // 2: tripgo.push.v1.SendPushResponse
 	nil,                           // 3: tripgo.push.v1.SendPushRequest.DataEntry
 	(*timestamppb.Timestamp)(nil), // 4: google.protobuf.Timestamp
 }
-var file_contracts_proto_push_v1_push_proto_depIdxs = []int32{
+var file_push_v1_push_proto_depIdxs = []int32{
 	0, // 0: tripgo.push.v1.SendPushRequest.kind:type_name -> tripgo.push.v1.PushKind
 	3, // 1: tripgo.push.v1.SendPushRequest.data:type_name -> tripgo.push.v1.SendPushRequest.DataEntry
 	4, // 2: tripgo.push.v1.SendPushResponse.accepted_at:type_name -> google.protobuf.Timestamp
@@ -273,27 +273,27 @@ var file_contracts_proto_push_v1_push_proto_depIdxs = []int32{
 	0, // [0:3] is the sub-list for field type_name
 }
 
-func init() { file_contracts_proto_push_v1_push_proto_init() }
-func file_contracts_proto_push_v1_push_proto_init() {
-	if File_contracts_proto_push_v1_push_proto != nil {
+func init() { file_push_v1_push_proto_init() }
+func file_push_v1_push_proto_init() {
+	if File_push_v1_push_proto != nil {
 		return
 	}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
-			RawDescriptor: unsafe.Slice(unsafe.StringData(file_contracts_proto_push_v1_push_proto_rawDesc), len(file_contracts_proto_push_v1_push_proto_rawDesc)),
+			RawDescriptor: unsafe.Slice(unsafe.StringData(file_push_v1_push_proto_rawDesc), len(file_push_v1_push_proto_rawDesc)),
 			NumEnums:      1,
 			NumMessages:   3,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
-		GoTypes:           file_contracts_proto_push_v1_push_proto_goTypes,
-		DependencyIndexes: file_contracts_proto_push_v1_push_proto_depIdxs,
-		EnumInfos:         file_contracts_proto_push_v1_push_proto_enumTypes,
-		MessageInfos:      file_contracts_proto_push_v1_push_proto_msgTypes,
+		GoTypes:           file_push_v1_push_proto_goTypes,
+		DependencyIndexes: file_push_v1_push_proto_depIdxs,
+		EnumInfos:         file_push_v1_push_proto_enumTypes,
+		MessageInfos:      file_push_v1_push_proto_msgTypes,
 	}.Build()
-	File_contracts_proto_push_v1_push_proto = out.File
-	file_contracts_proto_push_v1_push_proto_goTypes = nil
-	file_contracts_proto_push_v1_push_proto_depIdxs = nil
+	File_push_v1_push_proto = out.File
+	file_push_v1_push_proto_goTypes = nil
+	file_push_v1_push_proto_depIdxs = nil
 }

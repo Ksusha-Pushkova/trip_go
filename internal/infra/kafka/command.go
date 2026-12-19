@@ -17,10 +17,10 @@ type createTripCommand struct {
 	UserID    uuid.UUID `json:"user_id"`
 	DriverID  uuid.UUID `json:"driver_id"`
 
-	StartPoint commandCoordinates `json:"start_point"`
-	EndPoint   commandCoordinates `json:"end_point"`
+	StartPoint *commandCoordinates `json:"start_point"`
+	EndPoint   commandCoordinates  `json:"end_point"`
 
-	Price    int64     `json:"price"`
+	Price    *int64    `json:"price"`
 	IssuedAt time.Time `json:"issued_at"`
 }
 
@@ -34,13 +34,10 @@ func decodeCreateTripCommand(data []byte) (createTripCommand, error) {
 
 	decoder := json.NewDecoder(bytes.NewReader(data))
 
-	// Не вызываем DisallowUnknownFields:
-	// контракт разрешает игнорировать неизвестные поля.
 	if err := decoder.Decode(&command); err != nil {
 		return command, fmt.Errorf("decode command: %w", err)
 	}
 
-	// Проверяем, что после объекта нет второго JSON-документа.
 	var extra any
 	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
 		if err == nil {
@@ -66,13 +63,23 @@ func validateCreateTripCommand(command createTripCommand) error {
 	if command.DriverID == uuid.Nil {
 		return errors.New("driver_id is required")
 	}
-	if err := validateCommandCoordinates(command.StartPoint); err != nil {
+	if command.StartPoint == nil {
+		return errors.New("start_point is required")
+	}
+
+	if err := validateCommandCoordinates(*command.StartPoint); err != nil {
 		return fmt.Errorf("start_point: %w", err)
 	}
+
 	if err := validateCommandCoordinates(command.EndPoint); err != nil {
 		return fmt.Errorf("end_point: %w", err)
 	}
-	if command.Price < 0 {
+
+	if command.Price == nil {
+		return errors.New("price is required")
+	}
+
+	if *command.Price < 0 {
 		return errors.New("price must be >= 0")
 	}
 	if command.IssuedAt.IsZero() {
@@ -108,7 +115,7 @@ func (command createTripCommand) toTrip() tripdomain.Trip {
 			Latitude:  command.EndPoint.Latitude,
 			Longitude: command.EndPoint.Longitude,
 		},
-		Price:     command.Price,
+		Price:     *command.Price,
 		Status:    tripdomain.StatusActive,
 		StartedAt: now,
 		CreatedAt: now,

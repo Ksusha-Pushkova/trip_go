@@ -68,17 +68,16 @@ URL: иначе на каждую поездку заведётся своя в�
 
 | Метрика | Тип | Единица | Лейблы | Что показывает |
 |---|---|---|---|---|
-| `rpc.server.duration` | histogram | секунды | `rpc.method`, `rpc.grpc.status_code` | сколько занял входящий gRPC-вызов |
-| `rpc.client.duration` | histogram | секунды | `rpc.method`, `rpc.grpc.status_code` | сколько занял наш вызов соседа |
-| `messaging.publish.duration` | histogram | секунды | `messaging.destination.name` | сколько занял publish в топик |
-| `tripgo.events.published` | counter | штуки | `event_type`, `result` = `ok` \| `error` | опубликованные события; `error` означает, что событие потеряно |
-| `tripgo.commands.consumed` | counter | штуки | `result` = `ok` \| `duplicate` \| `dlq` | чем закончилась обработка команды |
-| `tripgo.consumer.lag` | gauge | штуки | — | сколько сообщений в топике ещё не прочитано |
+| `rpc.server.duration` | histogram | секунды | `rpc.method`, `rpc.grpc.status_code` | длительность входящего gRPC-вызова |
+| `rpc.client.duration` | histogram | секунды | `rpc.method`, `rpc.grpc.status_code` | длительность исходящего gRPC-вызова |
+| `messaging.publish.duration` | histogram | секунды | `messaging.destination.name` | длительность публикации сообщения в Kafka |
+| `tripgo.events.published` | counter | штуки | `event_type`, `result` = `ok` \| `error` | результат публикации событий |
+| `tripgo.commands.consumed` | counter | штуки | `result` = `ok` \| `duplicate` \| `dlq` | результат обработки команд |
+| `tripgo.consumer.lag` | gauge | штуки | — | оценка отставания Kafka Reader |
 
-Что читать: растущий `lag` означает, что консьюмер не успевает; всплеск `dlq` —
-что в топик поехало что-то, чего сервис не понимает; ненулевой `error` в
-`events.published` — что события теряются, и это тот случай, который чинит outbox
-из работы 5.
+Метрика `tripgo.consumer.lag` обновляется при запуске Consumer и далее периодически на основе статистики Kafka Reader. Она отражает оценку отставания Reader, а не гарантированную сумму lag всех партиций consumer group.
+
+Растущий `lag` может указывать на то, что Consumer не успевает обрабатывать поступающие сообщения. Увеличение значения `dlq` указывает на рост количества сообщений, отправленных в Dead Letter Queue. Значение `error` в `tripgo.events.published` показывает ошибки публикации событий.
 
 ## 5. Метрики — лабораторная работа 5
 

@@ -1,4 +1,3 @@
-// Package telemetry configures OpenTelemetry tracing and metrics providers.
 package telemetry
 
 import (
@@ -19,13 +18,11 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 )
 
-// Provider manages OpenTelemetry tracing and metrics providers.
 type Provider struct {
 	tracerProvider *sdktrace.TracerProvider
 	meterProvider  *sdkmetric.MeterProvider
 }
 
-// New creates and registers OpenTelemetry providers.
 func New(ctx context.Context, endpoint, serviceName, protocol string) (*Provider, error) {
 	otel.SetTextMapPropagator(propagation.NewCompositeTextMapPropagator(
 		propagation.TraceContext{},
@@ -110,7 +107,6 @@ func New(ctx context.Context, endpoint, serviceName, protocol string) (*Provider
 	}, nil
 }
 
-// Shutdown gracefully shuts down the tracing and metrics providers.
 func (p *Provider) Shutdown(ctx context.Context) error {
 	if p == nil {
 		return nil

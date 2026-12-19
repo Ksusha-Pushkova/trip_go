@@ -3,6 +3,7 @@ package kafka
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"testing"
 	"time"
@@ -15,6 +16,24 @@ import (
 type fakeWriter struct {
 	messages []kafkago.Message
 	err      error
+}
+
+type blockingWriter struct {
+	started chan struct{}
+}
+
+func (w *blockingWriter) WriteMessages(
+	ctx context.Context,
+	_ ...kafkago.Message,
+) error {
+	close(w.started)
+
+	<-ctx.Done()
+	return ctx.Err()
+}
+
+func (w *blockingWriter) Close() error {
+	return nil
 }
 
 func (f *fakeWriter) WriteMessages(
@@ -136,4 +155,60 @@ func TestPublishTripCompletedReturnsError(t *testing.T) {
 
 func ptrTime(t time.Time) *time.Time {
 	return &t
+}
+
+func TestPublishTripCompletedTimeout(t *testing.T) {
+	writer := &blockingWriter{
+		started: make(chan struct{}),
+	}
+
+	producer := &Producer{
+		writer: writer,
+		topic:  "trip.events.v1",
+	}
+
+	finishedAt := time.Now().UTC()
+
+	trip := &tripdomain.Trip{
+		ID:         uuid.New(),
+		UserID:     uuid.New(),
+		DriverID:   uuid.New(),
+		StartedAt:  finishedAt.Add(-time.Minute),
+		FinishedAt: &finishedAt,
+	}
+
+	start := time.Now()
+
+	err := producer.PublishTripCompleted(context.Background(), trip)
+
+	elapsed := time.Since(start)
+
+	if err == nil {
+		t.Fatal("expected timeout error")
+	}
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("expected context deadline exceeded, got %v", err)
+	}
+
+	select {
+	case <-writer.started:
+	default:
+		t.Fatal("expected writer to be called")
+	}
+
+	if elapsed < publishTimeout {
+		t.Errorf(
+			"expected to wait at least %v, got %v",
+			publishTimeout,
+			elapsed,
+		)
+	}
+
+	if elapsed > publishTimeout+time.Second {
+		t.Errorf(
+			"publish took too long: %v",
+			elapsed,
+		)
+	}
 }

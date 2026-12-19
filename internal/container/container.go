@@ -82,7 +82,6 @@ func New(
 		metrics,
 		eventProducer,
 	)
-	savePositionUC := savepositionusecase.New(tripRepo, txManager)
 
 	pushGateway, err := push.NewGateway(
 		cfg.PushGRPCAddr,
@@ -96,15 +95,16 @@ func New(
 	}
 
 	positionPool := positions.New(
+		tripRepo, pushGateway, metrics, appLogger,
+		cfg.PositionCheckInterval, cfg.PositionStaleAfter,
+		int(cfg.PositionWorkers), int(cfg.PositionQueueSize), cfg.PushRequestTimeout,
+	)
+
+	savePositionUC := savepositionusecase.New(
 		tripRepo,
-		pushGateway,
+		txManager,
+		positionPool,
 		metrics,
-		appLogger,
-		cfg.PositionCheckInterval,
-		cfg.PositionStaleAfter,
-		int(cfg.PositionWorkers),
-		int(cfg.PositionQueueSize),
-		cfg.PushRequestTimeout,
 	)
 
 	positionPool.Start(context.Background())
@@ -115,8 +115,6 @@ func New(
 		getUC,
 		finishUC,
 		savePositionUC,
-		positionPool,
-		metrics,
 		pool,
 		cfg.Database.QueryTimeout,
 	)

@@ -569,20 +569,26 @@ gRPC-соединение создаётся один раз при запуск
 
 Метрики и трассировки настраиваются через `docs/observability.md`.
 
+
 Для лабораторной работы 4 предусмотрены следующие метрики:
 
 | Метрика | Тип | Атрибуты | Назначение |
 |---|---|---|---|
 | `rpc.server.duration` | histogram | `rpc.method`, `rpc.grpc.status_code` | длительность входящих gRPC-вызовов |
 | `rpc.client.duration` | histogram | `rpc.method`, `rpc.grpc.status_code` | длительность исходящих gRPC-вызовов |
+| `grpc.server.requests` | counter | `rpc.method`, `rpc.grpc.status_code` | количество завершённых входящих gRPC-вызовов |
+| `grpc.server.active_requests` | up/down counter | `rpc.method` | количество активных входящих gRPC-вызовов |
+| `tripgo.push.grpc.errors` | counter | `rpc.grpc.status_code` | количество ошибок исходящих вызовов Push Service |
 | `messaging.publish.duration` | histogram | `messaging.destination.name` | длительность публикации сообщений |
 | `tripgo.events.published` | counter | `event_type`, `result` | результат публикации событий |
 | `tripgo.commands.consumed` | counter | `result` | результат обработки команд |
-| `tripgo.consumer.lag` | gauge | — | количество непрочитанных сообщений |
+| `tripgo.consumer.lag` | gauge | — | оценка количества непрочитанных сообщений для Kafka Reader |
 
 Для `tripgo.events.published` используются значения `result=ok` и `result=error`.
 
 Для `tripgo.commands.consumed` используются значения `result=ok`, `result=duplicate` и `result=dlq`.
+
+Метрика `tripgo.consumer.lag` обновляется периодически на основе статистики Kafka Reader. Она отражает оценку отставания Reader, а не гарантированную сумму lag всех партиций consumer group.
 
 Дополнительная информация находится в `docs/observability.md`.
 

@@ -13,7 +13,10 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 )
 
-const tripCompletedEventType = "trip.completed"
+const (
+	tripCompletedEventType = "trip.completed"
+	publishTimeout         = time.Second
+)
 
 type tripCompletedEvent struct {
 	EventID    string `json:"event_id"`
@@ -90,9 +93,12 @@ func (p *Producer) PublishTripCompleted(
 		return fmt.Errorf("marshal trip completed event: %w", err)
 	}
 
+	publishCtx, cancel := context.WithTimeout(ctx, publishTimeout)
+	defer cancel()
+
 	start := time.Now()
 
-	err = p.writer.WriteMessages(ctx, kafkago.Message{
+	err = p.writer.WriteMessages(publishCtx, kafkago.Message{
 		Key:   []byte(trip.ID.String()),
 		Value: body,
 		Headers: []kafkago.Header{

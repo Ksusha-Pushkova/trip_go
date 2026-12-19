@@ -32,16 +32,6 @@ func (m *mockSavePositionUseCase) Execute(
 	return m.positionID, m.err
 }
 
-type mockPositionPool struct {
-	cancelledTripID uuid.UUID
-	called          bool
-}
-
-func (m *mockPositionPool) CancelInQueue(tripID uuid.UUID) {
-	m.cancelledTripID = tripID
-	m.called = true
-}
-
 func TestCreateTrip_Success(t *testing.T) {
 	ctrl := gomock.NewController(t)
 
@@ -65,8 +55,6 @@ func TestCreateTrip_Success(t *testing.T) {
 		createUC,
 		getUC,
 		finishUC,
-		nil,
-		nil,
 		nil,
 		nil,
 		0,
@@ -129,7 +117,7 @@ func TestCreateTrip_InvalidBody(t *testing.T) {
 		createUC,
 		getUC,
 		finishUC,
-		nil, nil, nil, nil, 0,
+		nil, nil, 0,
 	)
 
 	req := httptest.NewRequest(
@@ -159,7 +147,7 @@ func TestCreateTrip_DriverBusy(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(tripdomain.ErrDriverBusy)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, 0)
 
 	userID := tripdomain.Trip{}.ID
 	driverID := tripdomain.Trip{}.ID
@@ -208,7 +196,7 @@ func TestGetTrip_NotFound(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(nil, tripdomain.ErrTripNotFound)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, 0)
 
 	tripID := api.TripId{}
 	tripID[0] = 1
@@ -265,7 +253,7 @@ func TestGetTrip_Success(t *testing.T) {
 		Execute(gomock.Any(), tripID).
 		Return(expectedTrip, nil)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, 0)
 
 	req := httptest.NewRequest(
 		http.MethodGet,
@@ -318,7 +306,7 @@ func TestFinishTrip_Success(t *testing.T) {
 		Execute(gomock.Any(), tripID).
 		Return(expectedTrip, nil)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, 0)
 
 	req := httptest.NewRequest(
 		http.MethodPost,
@@ -356,7 +344,7 @@ func TestFinishTrip_AlreadyCompleted(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(nil, tripdomain.ErrTripCompleted)
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, 0)
 
 	tripID := uuid.New()
 
@@ -391,7 +379,7 @@ func TestGetTrip_InternalError(t *testing.T) {
 		Execute(gomock.Any(), gomock.Any()).
 		Return(nil, errors.New("database password leaked"))
 
-	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, nil, nil, 0)
+	h := NewHandlers(logger, createUC, getUC, finishUC, nil, nil, 0)
 
 	tripID := uuid.New()
 
@@ -428,7 +416,7 @@ func TestReady_Success(t *testing.T) {
 		NewMockcreateUseCase(ctrl),
 		NewMockgetUseCase(ctrl),
 		NewMockfinishUseCase(ctrl),
-		nil, nil, nil,
+		nil,
 		readiness,
 		time.Second,
 	)
@@ -458,7 +446,7 @@ func TestReady_DatabaseUnavailable(t *testing.T) {
 		NewMockcreateUseCase(ctrl),
 		NewMockgetUseCase(ctrl),
 		NewMockfinishUseCase(ctrl),
-		nil, nil, nil,
+		nil,
 		readiness,
 		time.Second,
 	)
@@ -483,7 +471,6 @@ func TestSavePosition_Success(t *testing.T) {
 	saveUC := &mockSavePositionUseCase{
 		positionID: positionID,
 	}
-	pool := &mockPositionPool{}
 
 	logger := slog.New(slog.NewTextHandler(&bytes.Buffer{}, nil))
 
@@ -493,8 +480,6 @@ func TestSavePosition_Success(t *testing.T) {
 		NewMockgetUseCase(ctrl),
 		NewMockfinishUseCase(ctrl),
 		saveUC,
-		pool,
-		nil,
 		nil,
 		0,
 	)
@@ -537,10 +522,6 @@ func TestSavePosition_Success(t *testing.T) {
 	if saveUC.saved.TripID != tripID {
 		t.Errorf("expected trip ID %s, got %s", tripID, saveUC.saved.TripID)
 	}
-
-	if !pool.called || pool.cancelledTripID != tripID {
-		t.Error("expected position pool task to be cancelled")
-	}
 }
 
 func TestSavePosition_Validation(t *testing.T) {
@@ -557,8 +538,6 @@ func TestSavePosition_Validation(t *testing.T) {
 		NewMockgetUseCase(ctrl),
 		NewMockfinishUseCase(ctrl),
 		saveUC,
-		nil,
-		nil,
 		nil,
 		0,
 	)
@@ -694,8 +673,6 @@ func TestGetPositions_Success(t *testing.T) {
 		NewMockcreateUseCase(ctrl),
 		getUC,
 		NewMockfinishUseCase(ctrl),
-		nil,
-		nil,
 		nil,
 		nil,
 		0,

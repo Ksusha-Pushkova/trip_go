@@ -20,6 +20,10 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 )
 
+func ptrInt64(value int64) *int64 {
+    return &value
+}
+
 func TestConsumerIntegration_CommandCreatesTripInPostgres(t *testing.T) {
 	databaseURL := os.Getenv("DATABASE_URL")
 	brokers := integrationBrokers()
@@ -53,7 +57,7 @@ func TestConsumerIntegration_CommandCreatesTripInPostgres(t *testing.T) {
 		CommandID: uuid.New(),
 		UserID:    uuid.New(),
 		DriverID:  uuid.New(),
-		StartPoint: commandCoordinates{
+		StartPoint: &commandCoordinates{
 			Latitude:  55.751244,
 			Longitude: 37.618423,
 		},
@@ -61,7 +65,7 @@ func TestConsumerIntegration_CommandCreatesTripInPostgres(t *testing.T) {
 			Latitude:  55.760000,
 			Longitude: 37.620000,
 		},
-		Price:    777,
+		Price:    ptrInt64(777),
 		IssuedAt: time.Now().UTC(),
 	}
 

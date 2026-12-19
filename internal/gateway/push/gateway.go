@@ -69,9 +69,21 @@ func (g *grpcGateway) SendPositionRequest(
 		},
 	}
 
+	start := time.Now()
+
 	_, err := g.client.SendPush(ctx, req)
+
+	duration := time.Since(start)
+	code := status.Code(err)
+
+	g.metrics.GRPCClientRequestFinished(
+		ctx,
+		pushv1.PushService_SendPush_FullMethodName,
+		code.String(),
+		duration,
+	)
+
 	if err != nil {
-		code := status.Code(err)
 
 		g.metrics.PushGRPCError(ctx, code.String())
 

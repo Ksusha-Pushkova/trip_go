@@ -14,7 +14,8 @@ import (
 
 type Metrics struct {
 	httpDuration          metric.Float64Histogram
-	grpcDuration          metric.Float64Histogram
+	rpcServerDuration     metric.Float64Histogram
+	rpcClientDuration     metric.Float64Histogram
 	grpcActiveRequests    metric.Int64UpDownCounter
 	grpcRequests          metric.Int64Counter
 	activeRequests        metric.Int64UpDownCounter
@@ -32,8 +33,10 @@ type Metrics struct {
 	publishDuration       metric.Float64Histogram
 	commandsConsumed      metric.Int64Counter
 
-	queueSizeMu   sync.RWMutex
-	queueSizeFunc func() int64
+	queueSizeMu      sync.RWMutex
+	queueSizeFunc    func() int64
+	consumerLag      atomic.Int64
+	consumerLagGauge metric.Int64ObservableGauge
 }
 
 func NewMetrics() (*Metrics, error) {
@@ -56,10 +59,19 @@ func NewMetrics() (*Metrics, error) {
 		return nil, err
 	}
 
-	grpcDuration, err := meter.Float64Histogram(
-		"grpc.server.request.duration",
+	rpcServerDuration, err := meter.Float64Histogram(
+		"rpc.server.duration",
 		metric.WithUnit("s"),
-		metric.WithDescription("Duration of gRPC server requests"),
+		metric.WithDescription("Duration of incoming gRPC calls"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
+	rpcClientDuration, err := meter.Float64Histogram(
+		"rpc.client.duration",
+		metric.WithUnit("s"),
+		metric.WithDescription("Duration of outgoing gRPC calls"),
 	)
 	if err != nil {
 		return nil, err
@@ -154,6 +166,14 @@ func NewMetrics() (*Metrics, error) {
 		return nil, err
 	}
 
+	consumerLagGauge, err := meter.Int64ObservableGauge(
+		"tripgo.consumer.lag",
+		metric.WithDescription("Estimated number of unread Kafka messages for the consumer reader"),
+	)
+	if err != nil {
+		return nil, err
+	}
+
 	eventsPublished, err := meter.Int64Counter(
 		"tripgo.events.published",
 		metric.WithDescription("Number of published trip events"),
@@ -181,7 +201,8 @@ func NewMetrics() (*Metrics, error) {
 
 	metrics := &Metrics{
 		httpDuration:          httpDuration,
-		grpcDuration:          grpcDuration,
+		rpcServerDuration:     rpcServerDuration,
+		rpcClientDuration:     rpcClientDuration,
 		grpcActiveRequests:    grpcActiveRequests,
 		grpcRequests:          grpcRequests,
 		activeRequests:        activeRequests,
@@ -197,6 +218,7 @@ func NewMetrics() (*Metrics, error) {
 		eventsPublished:       eventsPublished,
 		publishDuration:       publishDuration,
 		commandsConsumed:      commandsConsumed,
+		consumerLagGauge:      consumerLagGauge,
 	}
 
 	activeTripsGauge, err := meter.Int64ObservableGauge(
@@ -210,6 +232,7 @@ func NewMetrics() (*Metrics, error) {
 	_, err = meter.RegisterCallback(
 		func(_ context.Context, observer metric.Observer) error {
 			observer.ObserveInt64(activeTripsGauge, metrics.activeTrips.Load())
+			observer.ObserveInt64(consumerLagGauge, metrics.consumerLag.Load())
 			metrics.queueSizeMu.RLock()
 			queueSizeFunc := metrics.queueSizeFunc
 			metrics.queueSizeMu.RUnlock()
@@ -221,6 +244,7 @@ func NewMetrics() (*Metrics, error) {
 		},
 		activeTripsGauge,
 		positionQueueSize,
+		consumerLagGauge,
 	)
 	if err != nil {
 		return nil, err
@@ -261,13 +285,20 @@ func (m *Metrics) RequestFinished(
 	if m == nil {
 		return
 	}
-	attributes := metric.WithAttributes(
+
+	activeAttrs := metric.WithAttributes(
+		attribute.String("http.request.method", method),
+		attribute.String("http.route", route),
+	)
+
+	requestAttrs := metric.WithAttributes(
 		attribute.String("http.request.method", method),
 		attribute.String("http.route", route),
 		attribute.Int("http.response.status_code", status),
 	)
-	m.activeRequests.Add(ctx, -1, attributes)
-	m.httpDuration.Record(ctx, duration.Seconds(), attributes)
+
+	m.activeRequests.Add(ctx, -1, activeAttrs)
+	m.httpDuration.Record(ctx, duration.Seconds(), requestAttrs)
 }
 
 func (m *Metrics) TripCreated(ctx context.Context) {
@@ -357,14 +388,18 @@ func (m *Metrics) GRPCRequestFinished(
 		return
 	}
 
-	attrs := metric.WithAttributes(
+	activeAttrs := metric.WithAttributes(
+		attribute.String("rpc.method", method),
+	)
+
+	requestAttrs := metric.WithAttributes(
 		attribute.String("rpc.method", method),
 		attribute.String("rpc.grpc.status_code", code),
 	)
 
-	m.grpcActiveRequests.Add(ctx, -1, attrs)
-	m.grpcRequests.Add(ctx, 1, attrs)
-	m.grpcDuration.Record(ctx, duration.Seconds(), attrs)
+	m.grpcActiveRequests.Add(ctx, -1, activeAttrs)
+	m.grpcRequests.Add(ctx, 1, requestAttrs)
+	m.rpcServerDuration.Record(ctx, duration.Seconds(), requestAttrs)
 }
 
 func (m *Metrics) PushGRPCError(ctx context.Context, code string) {
@@ -416,4 +451,30 @@ func (m *Metrics) CommandConsumed(ctx context.Context, result string) {
 			attribute.String("result", result),
 		),
 	)
+}
+
+func (m *Metrics) SetConsumerLag(lag int64) {
+	if m == nil {
+		return
+	}
+
+	m.consumerLag.Store(lag)
+}
+
+func (m *Metrics) GRPCClientRequestFinished(
+	ctx context.Context,
+	method string,
+	code string,
+	duration time.Duration,
+) {
+	if m == nil {
+		return
+	}
+
+	attrs := metric.WithAttributes(
+		attribute.String("rpc.method", method),
+		attribute.String("rpc.grpc.status_code", code),
+	)
+
+	m.rpcClientDuration.Record(ctx, duration.Seconds(), attrs)
 }

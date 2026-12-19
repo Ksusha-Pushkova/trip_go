@@ -188,7 +188,7 @@ func TestMetricsInterceptor(t *testing.T) {
 					activeRequests += point.Value
 				}
 
-			case "grpc.server.request.duration":
+			case "rpc.server.duration":
 				data, ok := m.Data.(metricdata.Histogram[float64])
 				if !ok {
 					t.Fatalf("unexpected duration metric type: %T", m.Data)

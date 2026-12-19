@@ -412,3 +412,139 @@ func TestConsumerRunWaitsForCurrentMessage(t *testing.T) {
 		t.Fatal("Consumer did not stop after current message finished")
 	}
 }
+
+type sequenceMessageReader struct {
+	messages []kafkago.Message
+	mu       sync.Mutex
+	index    int
+}
+
+func (r *sequenceMessageReader) FetchMessage(ctx context.Context) (kafkago.Message, error) {
+	r.mu.Lock()
+
+	if r.index < len(r.messages) {
+		message := r.messages[r.index]
+		r.index++
+		r.mu.Unlock()
+		return message, nil
+	}
+
+	r.mu.Unlock()
+
+	<-ctx.Done()
+	return kafkago.Message{}, ctx.Err()
+}
+
+func (r *sequenceMessageReader) CommitMessages(context.Context, ...kafkago.Message) error {
+	return nil
+}
+
+func (r *sequenceMessageReader) Close() error {
+	return nil
+}
+
+type partitionProgressExecutor struct {
+	calls         int
+	mu            sync.Mutex
+	firstStarted  chan struct{}
+	secondStarted chan struct{}
+	release       chan struct{}
+}
+
+func (e *partitionProgressExecutor) ExecuteCommand(
+	context.Context,
+	tripdomain.Trip,
+	uuid.UUID,
+) (bool, error) {
+	e.mu.Lock()
+	e.calls++
+	call := e.calls
+	e.mu.Unlock()
+
+	if call == 1 {
+		close(e.firstStarted)
+		<-e.release
+	}
+
+	if call == 2 {
+		close(e.secondStarted)
+	}
+
+	return true, nil
+}
+
+func TestConsumerRunProcessesOtherPartitionWhenOneIsBlocked(t *testing.T) {
+	messages := make([]kafkago.Message, 0, 19)
+
+	for i := 0; i < 18; i++ {
+		message := validCommandMessage()
+		message.Partition = 0
+		message.Offset = int64(i)
+		messages = append(messages, message)
+	}
+
+	otherPartitionMessage := validCommandMessage()
+	otherPartitionMessage.Partition = 1
+	otherPartitionMessage.Offset = 0
+	messages = append(messages, otherPartitionMessage)
+
+	reader := &sequenceMessageReader{
+		messages: messages,
+	}
+
+	executor := &partitionProgressExecutor{
+		firstStarted:  make(chan struct{}),
+		secondStarted: make(chan struct{}),
+		release:       make(chan struct{}),
+	}
+
+	consumer := &Consumer{
+		reader:    reader,
+		dlqWriter: &fakeDLQWriter{},
+		useCase:   executor,
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	done := make(chan error, 1)
+
+	go func() {
+		done <- consumer.Run(ctx)
+	}()
+
+	select {
+	case <-executor.firstStarted:
+	case <-time.After(time.Second):
+		close(executor.release)
+		cancel()
+		t.Fatal("first message processing did not start")
+	}
+
+	select {
+	case <-executor.secondStarted:
+	case <-time.After(time.Second):
+		close(executor.release)
+		cancel()
+
+		select {
+		case <-done:
+		case <-time.After(time.Second):
+			t.Fatal("consumer did not stop after cancellation")
+		}
+
+		t.Fatal("message from another partition was blocked")
+	}
+
+	close(executor.release)
+	cancel()
+
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Consumer.Run() error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("consumer did not stop")
+	}
+}

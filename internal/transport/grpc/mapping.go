@@ -56,6 +56,10 @@ func toProtoTrip(t *tripdomain.Trip) *tripv1.Trip {
 		result.FinishedAt = timestamppb.New(*t.FinishedAt)
 	}
 
+	if t.LastPositionAt != nil {
+		result.LastPositionAt = timestamppb.New(*t.LastPositionAt)
+	}
+
 	return result
 }
 

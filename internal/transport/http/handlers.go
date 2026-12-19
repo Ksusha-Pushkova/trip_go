@@ -12,29 +12,19 @@ import (
 
 	"github.com/Ksusha-Pushkova/trip_go/api"
 	tripdomain "github.com/Ksusha-Pushkova/trip_go/internal/domain/trip"
-	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
 	"github.com/google/uuid"
 )
 
-// SavePositionUseCase — интерфейс для юзкейса сохранения координаты.
 type SavePositionUseCase interface {
 	Execute(ctx context.Context, pos tripdomain.Position) (int64, error)
 }
 
-// PositionPool — интерфейс для отмены задачи в пуле.
-type PositionPool interface {
-	CancelInQueue(tripID uuid.UUID)
-}
-
-// Handlers implements the HTTP handlers for trip and health endpoints.
 type Handlers struct {
 	logger               *slog.Logger
 	createUseCase        createUseCase
 	getUseCase           getUseCase
 	finishUseCase        finishUseCase
 	savePositionUseCase  SavePositionUseCase
-	positionPool         PositionPool
-	metrics              *telemetry.Metrics
 	readiness            readinessChecker
 	databaseQueryTimeout time.Duration
 }
@@ -49,15 +39,12 @@ type positionCoordinates struct {
 	Longitude *float64 `json:"longitude"`
 }
 
-// NewHandlers creates a new set of HTTP handlers.
 func NewHandlers(
 	logger *slog.Logger,
 	createUC createUseCase,
 	getUC getUseCase,
 	finishUC finishUseCase,
 	savePositionUC SavePositionUseCase,
-	pool PositionPool,
-	metrics *telemetry.Metrics,
 	readiness readinessChecker,
 	databaseQueryTimeout time.Duration,
 ) *Handlers {
@@ -67,8 +54,6 @@ func NewHandlers(
 		getUseCase:           getUC,
 		finishUseCase:        finishUC,
 		savePositionUseCase:  savePositionUC,
-		positionPool:         pool,
-		metrics:              metrics,
 		readiness:            readiness,
 		databaseQueryTimeout: databaseQueryTimeout,
 	}
@@ -76,7 +61,6 @@ func NewHandlers(
 
 var _ api.ServerInterface = (*Handlers)(nil)
 
-// Health returns the health status of the service.
 func (h *Handlers) Health(
 	w http.ResponseWriter,
 	_ *http.Request,
@@ -88,7 +72,6 @@ func (h *Handlers) Health(
 	)
 }
 
-// Ready checks whether the service dependencies are ready.
 func (h *Handlers) Ready(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -108,7 +91,6 @@ func (h *Handlers) Ready(
 	writeJSON(w, http.StatusOK, api.HealthResponse{Status: api.Ok})
 }
 
-// CreateTrip validates the request and creates a new trip.
 func (h *Handlers) CreateTrip(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -166,7 +148,6 @@ func (h *Handlers) CreateTrip(
 	writeJSON(w, http.StatusCreated, toAPITrip(&trip))
 }
 
-// GetTrip retrieves a trip by its ID.
 func (h *Handlers) GetTrip(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -180,7 +161,6 @@ func (h *Handlers) GetTrip(
 	writeJSON(w, http.StatusOK, toAPITrip(trip))
 }
 
-// FinishTrip completes a trip by its ID.
 func (h *Handlers) FinishTrip(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -194,7 +174,6 @@ func (h *Handlers) FinishTrip(
 	writeJSON(w, http.StatusOK, toAPITrip(trip))
 }
 
-// CreateTripPosition handles POST /api/v1/trips/{tripId}/positions.
 func (h *Handlers) CreateTripPosition(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -203,7 +182,6 @@ func (h *Handlers) CreateTripPosition(
 	h.SavePosition(w, r, tripID)
 }
 
-// ListTripPositions handles GET /api/v1/trips/{tripId}/positions.
 func (h *Handlers) ListTripPositions(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -212,7 +190,6 @@ func (h *Handlers) ListTripPositions(
 	h.GetPositions(w, r, tripID)
 }
 
-// SavePosition handles POST /api/v1/trips/{tripId}/positions
 func (h *Handlers) SavePosition(
 	w http.ResponseWriter,
 	r *http.Request,
@@ -271,14 +248,6 @@ func (h *Handlers) SavePosition(
 	if err != nil {
 		h.writeError(w, r, err)
 		return
-	}
-
-	if h.positionPool != nil {
-		h.positionPool.CancelInQueue(tripID)
-	}
-
-	if h.metrics != nil {
-		h.metrics.PositionSaved(r.Context())
 	}
 
 	writeJSON(w, http.StatusCreated, api.TripPosition{
@@ -389,7 +358,6 @@ func writeProblem(
 	_ = json.NewEncoder(w).Encode(problem)
 }
 
-// GetPositions handles GET /api/v1/trips/{tripId}/positions
 func (h *Handlers) GetPositions(
 	w http.ResponseWriter,
 	r *http.Request,

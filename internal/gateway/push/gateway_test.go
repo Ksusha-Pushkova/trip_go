@@ -8,10 +8,14 @@ import (
 	"time"
 
 	pushv1 "github.com/Ksusha-Pushkova/trip_go/gen/push/v1"
+	"github.com/Ksusha-Pushkova/trip_go/internal/telemetry"
 	"github.com/google/uuid"
 	"go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/propagation"
+	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
@@ -38,6 +42,18 @@ func startTestGateway(
 	handler func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error),
 	serverOptions ...grpc.ServerOption,
 ) Gateway {
+	return startTestGatewayWithMetrics(
+		t, timeout, handler, nil, serverOptions...,
+	)
+}
+
+func startTestGatewayWithMetrics(
+	t *testing.T,
+	timeout time.Duration,
+	handler func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error),
+	metrics *telemetry.Metrics,
+	serverOptions ...grpc.ServerOption,
+) Gateway {
 	t.Helper()
 
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
@@ -56,7 +72,7 @@ func startTestGateway(
 
 	t.Cleanup(server.Stop)
 
-	gateway, err := NewGateway(listener.Addr().String(), timeout, nil, nil)
+	gateway, err := NewGateway(listener.Addr().String(), timeout, nil, metrics)
 	if err != nil {
 		t.Fatalf("create gateway: %v", err)
 	}
@@ -269,5 +285,112 @@ func TestSendPositionRequestPropagatesTraceContext(t *testing.T) {
 
 	if !clientSpanFound {
 		t.Fatal("expected an ended gRPC client span")
+	}
+}
+
+func TestSendPositionRequestRecordsClientDuration(t *testing.T) {
+	reader := sdkmetric.NewManualReader()
+	provider := sdkmetric.NewMeterProvider(
+		sdkmetric.WithReader(reader),
+	)
+
+	previousProvider := otel.GetMeterProvider()
+	otel.SetMeterProvider(provider)
+
+	t.Cleanup(func() {
+		otel.SetMeterProvider(previousProvider)
+		_ = provider.Shutdown(context.Background())
+	})
+
+	metrics, err := telemetry.NewMetrics()
+	if err != nil {
+		t.Fatalf("create metrics: %v", err)
+	}
+
+	gateway := startTestGatewayWithMetrics(
+		t,
+		time.Second,
+		func(context.Context, *pushv1.SendPushRequest) (*pushv1.SendPushResponse, error) {
+			return &pushv1.SendPushResponse{
+				MessageId: "message-123",
+			}, nil
+		},
+		metrics,
+	)
+
+	err = gateway.SendPositionRequest(
+		context.Background(),
+		uuid.New(),
+		uuid.New(),
+	)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
+	var collected metricdata.ResourceMetrics
+	if err := reader.Collect(context.Background(), &collected); err != nil {
+		t.Fatalf("collect metrics: %v", err)
+	}
+
+	var metricFound bool
+
+	for _, scope := range collected.ScopeMetrics {
+		for _, m := range scope.Metrics {
+			if m.Name != "rpc.client.duration" {
+				continue
+			}
+
+			metricFound = true
+
+			data, ok := m.Data.(metricdata.Histogram[float64])
+			if !ok {
+				t.Fatalf("unexpected metric type: %T", m.Data)
+			}
+
+			if len(data.DataPoints) != 1 {
+				t.Fatalf(
+					"expected 1 data point, got %d",
+					len(data.DataPoints),
+				)
+			}
+
+			point := data.DataPoints[0]
+
+			if point.Count != 1 {
+				t.Errorf("expected 1 measurement, got %d", point.Count)
+			}
+
+			methodValue, methodExists := point.Attributes.Value(attribute.Key("rpc.method"))
+			if !methodExists {
+				t.Fatal("rpc.method attribute is missing")
+			}
+
+			method := methodValue.AsString()
+			if method != pushv1.PushService_SendPush_FullMethodName {
+				t.Errorf(
+					"unexpected rpc.method: got %q, want %q",
+					method,
+					pushv1.PushService_SendPush_FullMethodName,
+				)
+			}
+
+			codeValue, codeExists := point.Attributes.Value(attribute.Key("rpc.grpc.status_code"))
+			if !codeExists {
+				t.Fatal("rpc.grpc.status_code attribute is missing")
+			}
+
+			code := codeValue.AsString()
+			if code != codes.OK.String() {
+				t.Errorf(
+					"unexpected rpc.grpc.status_code: got %q, want %q",
+					code,
+					codes.OK.String(),
+				)
+			}
+		}
+	}
+
+	if !metricFound {
+		t.Fatal("rpc.client.duration metric was not recorded")
 	}
 }

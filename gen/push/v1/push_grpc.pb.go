@@ -2,7 +2,7 @@
 // versions:
 // - protoc-gen-go-grpc v1.5.1
 // - protoc             v3.21.12
-// source: contracts/proto/push/v1/push.proto
+// source: push/v1/push.proto
 
 package pushv1
 
@@ -121,5 +121,5 @@ var PushService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
-	Metadata: "contracts/proto/push/v1/push.proto",
+	Metadata: "push/v1/push.proto",
 }

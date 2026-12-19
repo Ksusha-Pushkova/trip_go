@@ -1,4 +1,3 @@
-// Package positions implements background processing of trip positions.
 package positions
 
 import (
@@ -17,13 +16,11 @@ import (
 	"go.opentelemetry.io/otel/trace"
 )
 
-// StaleTripFinder finds trips whose positions need to be refreshed.
 type StaleTripFinder interface {
 	GetStaleTrips(ctx context.Context, staleAfter time.Duration) ([]uuid.UUID, error)
 	GetDriverID(ctx context.Context, tripID uuid.UUID) (uuid.UUID, error)
 }
 
-// PushGateway sends position updates to the push service.
 type PushGateway interface {
 	SendPositionRequest(ctx context.Context, recipientID, tripID uuid.UUID) error
 }
@@ -34,7 +31,6 @@ type positionTask struct {
 	cancel context.CancelFunc
 }
 
-// Pool manages workers that process trip position updates.
 type Pool struct {
 	finder  StaleTripFinder
 	gateway PushGateway
@@ -59,7 +55,6 @@ type Pool struct {
 	stopDone      chan struct{}
 }
 
-// New creates a worker pool for processing trip positions.
 func New(
 	finder StaleTripFinder,
 	gateway PushGateway,
@@ -93,7 +88,6 @@ func New(
 	return p
 }
 
-// Start запускает воркеры и сканер.
 func (p *Pool) Start(ctx context.Context) {
 	p.logger.Info("starting position pool", "workers", p.workersCount)
 
@@ -109,7 +103,6 @@ func (p *Pool) Start(ctx context.Context) {
 	go p.scanner(scannerCtx)
 }
 
-// Stop останавливает сканер, закрывает очередь и ждёт завершения воркеров.
 func (p *Pool) Stop(ctx context.Context) error {
 	p.stopOnce.Do(func() {
 		p.logger.Info("stopping position pool")
@@ -403,7 +396,6 @@ func (p *Pool) scanTick(ctx context.Context) {
 	}
 }
 
-// CancelInQueue cancels a queued position task for the specified trip.
 func (p *Pool) CancelInQueue(tripID uuid.UUID) {
 	p.mu.Lock()
 	defer p.mu.Unlock()

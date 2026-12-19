@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"sync"
 	"time"
 
@@ -14,10 +15,7 @@ import (
 	kafkago "github.com/segmentio/kafka-go"
 )
 
-const (
-	consumerWorkers   = 4
-	consumerQueueSize = 16
-)
+const maxPendingMessages = 1024
 
 type tripCommandExecutor interface {
 	ExecuteCommand(
@@ -31,6 +29,10 @@ type messageReader interface {
 	FetchMessage(ctx context.Context) (kafkago.Message, error)
 	CommitMessages(ctx context.Context, msgs ...kafkago.Message) error
 	Close() error
+}
+
+type readerStatsProvider interface {
+	Stats() kafkago.ReaderStats
 }
 
 type deadLetterWriter interface {
@@ -66,6 +68,7 @@ func NewConsumer(
 			"group_id", groupID,
 		)
 	}
+
 	reader := kafkago.NewReader(kafkago.ReaderConfig{
 		Brokers:        brokers,
 		Topic:          topic,
@@ -77,9 +80,10 @@ func NewConsumer(
 	})
 
 	dlqWriter := &kafkago.Writer{
-		Addr:     kafkago.TCP(brokers...),
-		Topic:    dlqTopic,
-		Balancer: &kafkago.Hash{},
+		Addr:         kafkago.TCP(brokers...),
+		Topic:        dlqTopic,
+		Balancer:     &kafkago.Hash{},
+		RequiredAcks: kafkago.RequireAll,
 	}
 
 	return &Consumer{
@@ -210,35 +214,107 @@ func (c *Consumer) moveToDLQ(
 
 func (c *Consumer) Run(ctx context.Context) error {
 	if c.logger != nil {
-		c.logger.Info("Kafka consumer started", "dlq_topic", c.dlqTopic)
+		c.logger.Info("Kafka consumer started")
 	}
-	workerCtx, cancel := context.WithCancel(ctx)
-	defer cancel()
 
-	queues := make([]chan kafkago.Message, consumerWorkers)
+	fetchCtx, cancelFetch := context.WithCancel(ctx)
+	defer cancelFetch()
 
-	var workers sync.WaitGroup
-	errCh := make(chan error, consumerWorkers+1)
+	statsReader, hasStats := c.reader.(readerStatsProvider)
 
-	for i := 0; i < consumerWorkers; i++ {
-		queues[i] = make(chan kafkago.Message, consumerQueueSize)
+	var lagTicker *time.Ticker
 
-		workers.Add(1)
+	if hasStats && c.metrics != nil {
+		lagTicker = time.NewTicker(10 * time.Second)
+		defer lagTicker.Stop()
 
-		go func(queue <-chan kafkago.Message) {
-			defer workers.Done()
+		c.metrics.SetConsumerLag(statsReader.Stats().Lag)
+	}
 
-			for message := range queue {
+	type fetchResult struct {
+		message kafkago.Message
+		err     error
+	}
+
+	type partitionWorker struct {
+		queue chan kafkago.Message
+	}
+
+	type selectCaseInfo struct {
+		kind      int
+		partition int
+	}
+
+	const (
+		fetchCase = iota
+		contextCase
+		workerErrorCase
+		sendCase
+		lagCase
+	)
+
+	fetchCh := make(chan fetchResult)
+	fetchDone := make(chan struct{})
+	errCh := make(chan error, 1)
+
+	go func() {
+		defer close(fetchDone)
+		defer close(fetchCh)
+
+		for {
+			message, err := c.reader.FetchMessage(fetchCtx)
+
+			select {
+			case fetchCh <- fetchResult{
+				message: message,
+				err:     err,
+			}:
+			case <-fetchCtx.Done():
+				return
+			}
+
+			if err != nil {
+				return
+			}
+		}
+	}()
+
+	workers := make(map[int]*partitionWorker)
+	pending := make(map[int][]kafkago.Message)
+
+	var workersWG sync.WaitGroup
+
+	pendingCount := 0
+	fetchClosed := false
+	ctxDone := ctx.Done()
+
+	var runErr error
+
+	startWorker := func(partition int) {
+		worker := &partitionWorker{
+			queue: make(chan kafkago.Message),
+		}
+
+		workers[partition] = worker
+		workersWG.Add(1)
+
+		go func() {
+			defer workersWG.Done()
+
+			for message := range worker.queue {
 				processCtx := context.WithoutCancel(ctx)
 
 				var processCancel context.CancelFunc
+
 				if c.shutdownTimeout > 0 {
 					processCtx, processCancel = context.WithTimeout(
 						processCtx,
 						c.shutdownTimeout,
 					)
 				} else {
-					processCtx, processCancel = context.WithCancel(processCtx)
+					processCtx, processCancel = context.WithCancel(
+						processCtx,
+					)
 				}
 
 				err := c.HandleMessage(processCtx, message)
@@ -250,65 +326,169 @@ func (c *Consumer) Run(ctx context.Context) error {
 					default:
 					}
 
-					cancel()
+					cancelFetch()
 					return
 				}
 			}
-		}(queues[i])
+		}()
 	}
 
-fetchLoop:
 	for {
-		message, err := c.reader.FetchMessage(workerCtx)
-		if err != nil {
-			if c.logger != nil {
-				c.logger.Error("Kafka fetch failed", "error", err)
-			}
-
-			if workerCtx.Err() != nil {
-				break
-			}
-
-			cancel()
-
-			select {
-			case errCh <- fmt.Errorf("fetch Kafka message: %w", err):
-			default:
-			}
-
+		if fetchClosed && pendingCount == 0 {
 			break
 		}
 
-		if c.logger != nil {
-			c.logger.Info(
-				"Kafka message fetched",
-				"topic", message.Topic,
-				"partition", message.Partition,
-				"offset", message.Offset,
+		cases := make([]reflect.SelectCase, 0, len(pending)+4)
+		caseInfo := make([]selectCaseInfo, 0, len(pending)+4)
+
+		if !fetchClosed && pendingCount < maxPendingMessages {
+			cases = append(cases, reflect.SelectCase{
+				Dir:  reflect.SelectRecv,
+				Chan: reflect.ValueOf(fetchCh),
+			})
+			caseInfo = append(caseInfo, selectCaseInfo{
+				kind: fetchCase,
+			})
+		}
+
+		if ctxDone != nil {
+			cases = append(cases, reflect.SelectCase{
+				Dir:  reflect.SelectRecv,
+				Chan: reflect.ValueOf(ctxDone),
+			})
+			caseInfo = append(caseInfo, selectCaseInfo{
+				kind: contextCase,
+			})
+		}
+
+		cases = append(cases, reflect.SelectCase{
+			Dir:  reflect.SelectRecv,
+			Chan: reflect.ValueOf(errCh),
+		})
+		caseInfo = append(caseInfo, selectCaseInfo{
+			kind: workerErrorCase,
+		})
+
+		if lagTicker != nil {
+			cases = append(cases, reflect.SelectCase{
+				Dir:  reflect.SelectRecv,
+				Chan: reflect.ValueOf(lagTicker.C),
+			})
+			caseInfo = append(caseInfo, selectCaseInfo{
+				kind: lagCase,
+			})
+		}
+
+		for partition, messages := range pending {
+			if len(messages) == 0 {
+				continue
+			}
+
+			worker := workers[partition]
+
+			cases = append(cases, reflect.SelectCase{
+				Dir:  reflect.SelectSend,
+				Chan: reflect.ValueOf(worker.queue),
+				Send: reflect.ValueOf(messages[0]),
+			})
+			caseInfo = append(caseInfo, selectCaseInfo{
+				kind:      sendCase,
+				partition: partition,
+			})
+		}
+
+		chosen, received, ok := reflect.Select(cases)
+		info := caseInfo[chosen]
+
+		switch info.kind {
+		case fetchCase:
+			if !ok {
+				fetchClosed = true
+				continue
+			}
+
+			result := received.Interface().(fetchResult)
+
+			if result.err != nil {
+				if ctx.Err() == nil && runErr == nil {
+					runErr = fmt.Errorf(
+						"fetch Kafka message: %w",
+						result.err,
+					)
+				}
+
+				fetchClosed = true
+				cancelFetch()
+				continue
+			}
+
+			partition := result.message.Partition
+
+			if _, exists := workers[partition]; !exists {
+				startWorker(partition)
+			}
+
+			pending[partition] = append(
+				pending[partition],
+				result.message,
 			)
+			pendingCount++
+
+			if c.logger != nil {
+				c.logger.Debug(
+					"Kafka message received",
+					slog.Int("partition", partition),
+					slog.Int64("offset", result.message.Offset),
+				)
+			}
+
+		case contextCase:
+			cancelFetch()
+			ctxDone = nil
+
+			pending = make(map[int][]kafkago.Message)
+			pendingCount = 0
+
+		case workerErrorCase:
+			if ok {
+				runErr = received.Interface().(error)
+			}
+
+			cancelFetch()
+			fetchClosed = true
+
+			pending = make(map[int][]kafkago.Message)
+			pendingCount = 0
+
+		case sendCase:
+			partition := info.partition
+
+			messages := pending[partition]
+			pending[partition] = messages[1:]
+			pendingCount--
+
+			if len(pending[partition]) == 0 {
+				delete(pending, partition)
+			}
+
+		case lagCase:
+			c.metrics.SetConsumerLag(statsReader.Stats().Lag)
 		}
-
-		workerIndex := message.Partition % consumerWorkers
-
-		select {
-		case queues[workerIndex] <- message:
-		case <-workerCtx.Done():
-			break fetchLoop
-		}
 	}
 
-	for _, queue := range queues {
-		close(queue)
+	<-fetchDone
+
+	for _, worker := range workers {
+		close(worker.queue)
 	}
 
-	workers.Wait()
+	workersWG.Wait()
 
-	select {
-	case err := <-errCh:
-		return err
-	default:
-		return nil
+	if runErr != nil {
+		return runErr
 	}
+
+	return nil
 }
 
 func (c *Consumer) Close() error {

@@ -1,4 +1,4 @@
-// Package saveposition provides the use case for saving trip positions.
+
 package saveposition
 
 import (
@@ -18,19 +18,39 @@ type txManager interface {
 	Do(ctx context.Context, fn func(context.Context) error) error
 }
 
-// UseCase saves trip positions through the repository.
+type positionQueue interface {
+	CancelInQueue(tripID uuid.UUID)
+}
+
+type positionMetrics interface {
+	PositionSaved(ctx context.Context)
+}
+
 type UseCase struct {
 	repo      tripRepository
 	txManager txManager
+	queue     positionQueue
+	metrics   positionMetrics
 }
 
-// New creates a use case for saving trip positions.
-func New(repo tripRepository, txManager txManager) *UseCase {
-	return &UseCase{repo: repo, txManager: txManager}
+func New(
+	repo tripRepository,
+	txManager txManager,
+	queue positionQueue,
+	metrics positionMetrics,
+) *UseCase {
+	return &UseCase{
+		repo:      repo,
+		txManager: txManager,
+		queue:     queue,
+		metrics:   metrics,
+	}
 }
 
-// Execute saves a trip position.
-func (u *UseCase) Execute(ctx context.Context, pos tripdomain.Position) (int64, error) {
+func (u *UseCase) Execute(
+	ctx context.Context,
+	pos tripdomain.Position,
+) (int64, error) {
 	var positionID int64
 
 	err := u.txManager.Do(ctx, func(ctx context.Context) error {
@@ -52,6 +72,14 @@ func (u *UseCase) Execute(ctx context.Context, pos tripdomain.Position) (int64, 
 	})
 	if err != nil {
 		return 0, err
+	}
+
+	if u.queue != nil {
+		u.queue.CancelInQueue(pos.TripID)
+	}
+
+	if u.metrics != nil {
+		u.metrics.PositionSaved(ctx)
 	}
 
 	return positionID, nil

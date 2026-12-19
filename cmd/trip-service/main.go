@@ -68,8 +68,11 @@ func run() error {
 
 	var runErr error
 
+	runFinished := false
+
 	select {
 	case err := <-serverErr:
+		runFinished = true
 		if err != nil && !errors.Is(err, context.Canceled) {
 			runErr = fmt.Errorf("server run: %w", err)
 		}
@@ -89,6 +92,23 @@ func run() error {
 
 	if err := app.ShutdownGRPC(shutdownCtx); err != nil {
 		runErr = errors.Join(runErr, fmt.Errorf("shutdown gRPC server: %w", err))
+	}
+
+	if !runFinished {
+		select {
+		case err := <-serverErr:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				runErr = errors.Join(
+					runErr,
+					fmt.Errorf("server run during shutdown: %w", err),
+				)
+			}
+		case <-shutdownCtx.Done():
+			runErr = errors.Join(
+				runErr,
+				fmt.Errorf("wait for application shutdown: %w", shutdownCtx.Err()),
+			)
+		}
 	}
 
 	if err := app.Close(shutdownCtx); err != nil {

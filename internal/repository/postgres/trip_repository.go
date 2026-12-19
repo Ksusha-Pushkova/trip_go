@@ -171,6 +171,7 @@ func (r *tripRepository) GetByID(
 			"status",
 			"started_at",
 			"finished_at",
+			"last_position_at",
 			"created_at",
 			"updated_at",
 		).
@@ -205,6 +206,7 @@ func (r *tripRepository) GetByID(
 		&trip.Status,
 		&trip.StartedAt,
 		&trip.FinishedAt,
+		&trip.LastPositionAt,
 		&trip.CreatedAt,
 		&trip.UpdatedAt,
 	)
