@@ -21,7 +21,7 @@ import (
 )
 
 func ptrInt64(value int64) *int64 {
-    return &value
+	return &value
 }
 
 func TestConsumerIntegration_CommandCreatesTripInPostgres(t *testing.T) {
@@ -61,7 +61,7 @@ func TestConsumerIntegration_CommandCreatesTripInPostgres(t *testing.T) {
 			Latitude:  55.751244,
 			Longitude: 37.618423,
 		},
-		EndPoint: commandCoordinates{
+		EndPoint: &commandCoordinates{
 			Latitude:  55.760000,
 			Longitude: 37.620000,
 		},

@@ -322,7 +322,7 @@ func toAPITrip(t *tripdomain.Trip) api.Trip {
 		Status:         api.TripStatus(t.Status),
 		StartedAt:      t.StartedAt,
 		FinishedAt:     t.FinishedAt,
-		LastPositionAt: nil,
+		LastPositionAt: t.LastPositionAt,
 	}
 }
 

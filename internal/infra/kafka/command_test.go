@@ -38,6 +38,43 @@ func TestDecodeCreateTripCommand_RequiredFields(t *testing.T) {
 			wantErr: "start_point is required",
 		},
 		{
+			name: "missing end_point",
+			payload: `{
+				"command_id": "11111111-1111-1111-1111-111111111111",
+				"user_id": "22222222-2222-2222-2222-222222222222",
+				"driver_id": "33333333-3333-3333-3333-333333333333",
+				"start_point": {"latitude": 0, "longitude": 0},
+				"price": 100,
+				"issued_at": "2026-12-19T10:00:00Z"
+			}`,
+			wantErr: "end_point is required",
+		},
+		{
+			name: "null end_point",
+			payload: `{
+				"command_id": "11111111-1111-1111-1111-111111111111",
+				"user_id": "22222222-2222-2222-2222-222222222222",
+				"driver_id": "33333333-3333-3333-3333-333333333333",
+				"start_point": {"latitude": 0, "longitude": 0},
+				"end_point": null,
+				"price": 100,
+				"issued_at": "2026-12-19T10:00:00Z"
+			}`,
+			wantErr: "end_point is required",
+		},
+		{
+			name: "required fields are checked before coordinate ranges",
+			payload: `{
+				"command_id": "11111111-1111-1111-1111-111111111111",
+				"user_id": "22222222-2222-2222-2222-222222222222",
+				"driver_id": "33333333-3333-3333-3333-333333333333",
+				"start_point": {"latitude": 100, "longitude": 0},
+				"end_point": {"latitude": 10, "longitude": 20},
+				"issued_at": "2026-12-19T10:00:00Z"
+			}`,
+			wantErr: "price is required",
+		},
+		{
 			name: "missing price",
 			payload: `{
 				"command_id": "11111111-1111-1111-1111-111111111111",

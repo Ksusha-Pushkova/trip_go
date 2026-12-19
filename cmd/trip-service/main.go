@@ -97,6 +97,7 @@ func run() error {
 	if !runFinished {
 		select {
 		case err := <-serverErr:
+			runFinished = true
 			if err != nil && !errors.Is(err, context.Canceled) {
 				runErr = errors.Join(
 					runErr,
@@ -104,7 +105,7 @@ func run() error {
 				)
 			}
 		case <-shutdownCtx.Done():
-			runErr = errors.Join(
+			return errors.Join(
 				runErr,
 				fmt.Errorf("wait for application shutdown: %w", shutdownCtx.Err()),
 			)

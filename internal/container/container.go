@@ -224,7 +224,9 @@ func (c *Container) Close(ctx context.Context) error {
 	var closeErr error
 
 	if c.positionPool != nil {
-		closeErr = errors.Join(closeErr, c.positionPool.Stop(ctx))
+		if err := c.positionPool.Stop(ctx); err != nil {
+			return errors.Join(closeErr, fmt.Errorf("stop position pool: %w", err))
+		}
 	}
 
 	if c.commandConsumer != nil {

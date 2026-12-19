@@ -18,7 +18,7 @@ type createTripCommand struct {
 	DriverID  uuid.UUID `json:"driver_id"`
 
 	StartPoint *commandCoordinates `json:"start_point"`
-	EndPoint   commandCoordinates  `json:"end_point"`
+	EndPoint   *commandCoordinates `json:"end_point"`
 
 	Price    *int64    `json:"price"`
 	IssuedAt time.Time `json:"issued_at"`
@@ -66,24 +66,25 @@ func validateCreateTripCommand(command createTripCommand) error {
 	if command.StartPoint == nil {
 		return errors.New("start_point is required")
 	}
-
-	if err := validateCommandCoordinates(*command.StartPoint); err != nil {
-		return fmt.Errorf("start_point: %w", err)
+	if command.EndPoint == nil {
+		return errors.New("end_point is required")
 	}
-
-	if err := validateCommandCoordinates(command.EndPoint); err != nil {
-		return fmt.Errorf("end_point: %w", err)
-	}
-
 	if command.Price == nil {
 		return errors.New("price is required")
 	}
-
-	if *command.Price < 0 {
-		return errors.New("price must be >= 0")
-	}
 	if command.IssuedAt.IsZero() {
 		return errors.New("issued_at is required")
+	}
+
+	
+	if err := validateCommandCoordinates(*command.StartPoint); err != nil {
+		return fmt.Errorf("start_point: %w", err)
+	}
+	if err := validateCommandCoordinates(*command.EndPoint); err != nil {
+		return fmt.Errorf("end_point: %w", err)
+	}
+	if *command.Price < 0 {
+		return errors.New("price must be >= 0")
 	}
 
 	return nil
